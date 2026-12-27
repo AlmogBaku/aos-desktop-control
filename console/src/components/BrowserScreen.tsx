@@ -35,6 +35,8 @@ export function BrowserScreen() {
   const [attempt, setAttempt] = useState(0);
   const [fullscreen, setFullscreen] = useState(false);
   const viewer = useRef<string | undefined>(undefined);
+  const bars = useRef<HTMLDivElement>(null);
+  const [ratio, setRatio] = useState(0); // height / width of the picture
 
   useEffect(
     () => bridge.onHostContextChanged((c) => c.availableDisplayModes && setFullscreen(c.availableDisplayModes.includes("fullscreen"))),
@@ -70,6 +72,7 @@ export function BrowserScreen() {
             if (el.width !== image.width || el.height !== image.height) {
               el.width = image.width;
               el.height = image.height;
+              setRatio(image.height / image.width);
             }
             el.getContext("2d")?.drawImage(image, 0, 0);
           }
@@ -91,6 +94,16 @@ export function BrowserScreen() {
       ws.current = null;
     };
   }, [bridge, attempt]);
+
+  // The view is as tall as its picture, so a phone shows no empty space around it.
+  useEffect(() => {
+    const fit = () => {
+      if (ratio && bars.current) bridge.setHeight(Math.ceil(bars.current.offsetHeight + bars.current.offsetWidth * ratio));
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, [bridge, ratio, control]);
 
   const send = useCallback((msg: object) => {
     if (ws.current?.readyState === WebSocket.OPEN) ws.current.send(JSON.stringify(msg));
@@ -130,39 +143,41 @@ export function BrowserScreen() {
 
   return (
     <div className="flex h-dvh flex-col">
-      <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b bg-[var(--card)] px-3 py-2">
-        <ConnectionPill state={conn} onReconnect={() => setAttempt((n) => n + 1)} />
-        <p role="status" className="min-w-40 flex-1 text-sm text-[var(--foreground)]" dir="auto">
-          {status}
+      <div ref={bars} className="shrink-0">
+        <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b bg-[var(--card)] px-3 py-2">
+          <ConnectionPill state={conn} onReconnect={() => setAttempt((n) => n + 1)} />
+          <p role="status" className="min-w-40 flex-1 text-sm text-[var(--foreground)]" dir="auto">
+            {status}
+          </p>
+          {control.you ? (
+            <Button onClick={handBack} disabled={conn !== "connected"}>
+              Hand back
+            </Button>
+          ) : (
+            <Button onClick={take} disabled={conn !== "connected" || taking || !page?.running}>
+              <Hand className="size-4" />
+              {taking ? "Taking over…" : "Take over"}
+            </Button>
+          )}
+          {control.you && (
+            <Button variant="outline" aria-label="Open keyboard" className="pointer-fine:hidden" onClick={() => typing.current?.focus()}>
+              <Keyboard className="size-4" />
+            </Button>
+          )}
+          {fullscreen && (
+            <button
+              aria-label="Toggle fullscreen"
+              className="text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+              onClick={() => void bridge.requestDisplayMode("fullscreen").catch(() => {})}
+            >
+              <Maximize className="size-4" />
+            </button>
+          )}
+        </header>
+        <p className="shrink-0 truncate border-b px-3 py-1 text-xs text-[var(--muted-foreground)]" dir="ltr" title={page?.title}>
+          {page?.url || " "}
         </p>
-        {control.you ? (
-          <Button onClick={handBack} disabled={conn !== "connected"}>
-            Hand back
-          </Button>
-        ) : (
-          <Button onClick={take} disabled={conn !== "connected" || taking || !page?.running}>
-            <Hand className="size-4" />
-            {taking ? "Taking over…" : "Take over"}
-          </Button>
-        )}
-        {control.you && (
-          <Button variant="outline" aria-label="Open keyboard" className="pointer-fine:hidden" onClick={() => typing.current?.focus()}>
-            <Keyboard className="size-4" />
-          </Button>
-        )}
-        {fullscreen && (
-          <button
-            aria-label="Toggle fullscreen"
-            className="text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-            onClick={() => void bridge.requestDisplayMode("fullscreen").catch(() => {})}
-          >
-            <Maximize className="size-4" />
-          </button>
-        )}
-      </header>
-      <p className="shrink-0 truncate border-b px-3 py-1 text-xs text-[var(--muted-foreground)]" dir="ltr" title={page?.title}>
-        {page?.url || " "}
-      </p>
+      </div>
       <main className="relative flex min-h-0 flex-1 items-center justify-center bg-[var(--surface-sunk)]">
         <canvas
           ref={canvas}
@@ -192,7 +207,7 @@ export function BrowserScreen() {
   );
 }
 
-// Mouse, wheel, touch and keys on the picture, in the picture's own pixels.
+// Mouse, wheel, touch and keys on the picture, in fractions of the picture: the page can be larger than its picture.
 function useInput(ref: React.RefObject<HTMLCanvasElement | null>, active: boolean, send: (msg: object) => void) {
   useEffect(() => {
     const el = ref.current;
@@ -200,13 +215,13 @@ function useInput(ref: React.RefObject<HTMLCanvasElement | null>, active: boolea
     const at = (e: MouseEvent) => {
       const r = el.getBoundingClientRect();
       return {
-        x: Math.round(((e.clientX - r.left) * el.width) / r.width),
-        y: Math.round(((e.clientY - r.top) * el.height) / r.height),
+        x: (e.clientX - r.left) / r.width,
+        y: (e.clientY - r.top) / r.height,
       };
     };
     const button = (e: MouseEvent) => (["left", "middle", "right"] as const)[e.button] ?? "left";
     // A finger scrolls when it moves and clicks when it does not.
-    let touch: { x: number; y: number; moved: boolean } | null = null;
+    let touch: { x: number; y: number; moved: boolean } | null = null; // in screen pixels
     let lastMove = 0;
     let lastDown = { t: 0, count: 0 };
 
@@ -217,20 +232,21 @@ function useInput(ref: React.RefObject<HTMLCanvasElement | null>, active: boolea
       el.focus();
       el.setPointerCapture?.(e.pointerId);
       lastDown = { t: e.timeStamp, count: e.timeStamp - lastDown.t < 400 ? Math.min(lastDown.count + 1, 3) : 1 };
-      if (e.pointerType === "touch") touch = { ...at(e), moved: false };
+      if (e.pointerType === "touch") touch = { x: e.clientX, y: e.clientY, moved: false };
       else press(e, "down");
     };
     const move = (e: PointerEvent) => {
       if (e.timeStamp - lastMove < 30) return;
       lastMove = e.timeStamp;
-      const p = at(e);
-      if (e.pointerType !== "touch") return send({ type: "mouse", ev: "move", ...p });
+      if (e.pointerType !== "touch") return send({ type: "mouse", ev: "move", ...at(e) });
       if (!touch) return;
-      const dx = touch.x - p.x;
-      const dy = touch.y - p.y;
+      // Scroll the page by as much as the finger moved over the picture of it.
+      const zoom = el.width / el.getBoundingClientRect().width;
+      const dx = (touch.x - e.clientX) * zoom;
+      const dy = (touch.y - e.clientY) * zoom;
       if (!touch.moved && Math.abs(dx) + Math.abs(dy) < 12) return;
       send({ type: "wheel", dx, dy });
-      touch = { ...p, moved: true };
+      touch = { x: e.clientX, y: e.clientY, moved: true };
     };
     const up = (e: PointerEvent) => {
       if (e.pointerType !== "touch") return press(e, "up");

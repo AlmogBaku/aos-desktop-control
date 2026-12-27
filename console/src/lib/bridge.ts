@@ -55,6 +55,8 @@ export interface Bridge {
   /** Send a user-role chat message (used for "recording saved: <session>"). */
   sendMessage(text: string): Promise<void>;
   requestDisplayMode(mode: "inline" | "fullscreen"): Promise<void>;
+  /** Ask the host for this inline height; fullscreen ignores it. */
+  setHeight(px: number): void;
   getHostContext(): McpUiHostContext | undefined;
   onHostContextChanged(handler: (ctx: McpUiHostContext) => void): () => void;
 }
@@ -171,6 +173,7 @@ export function createBridge(): Bridge {
         .then(() => {}),
     requestDisplayMode: (mode) =>
       app.requestDisplayMode({ mode }).then(() => {}),
+    setHeight: (height) => void app.sendSizeChanged({ height }),
     getHostContext: () => app.getHostContext(),
     onHostContextChanged: (handler) => {
       ctxListeners.add(handler);
@@ -247,6 +250,7 @@ export function createFakeBridge(overrides?: ToolResponseMap): MockBridge {
     status: (handle) => callTool("status", handle) as Promise<StatusResult>,
     sendMessage: async (text) => { sentMessages.push(text); },
     requestDisplayMode: async (mode) => { displayModeRequests.push(mode); },
+    setHeight: () => {},
     getHostContext: () => hostCtx,
     onHostContextChanged: (handler) => {
       ctxListeners.push(handler);

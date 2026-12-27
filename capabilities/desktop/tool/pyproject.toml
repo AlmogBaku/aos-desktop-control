@@ -1,6 +1,6 @@
 [project]
 name = "aos-vncctl"
-version = "0.3.2"
+version = "0.3.3"
 description = "Read-only vncctl: pull desktop session recordings and verify their integrity (aos-desktop, capability desktop)"
 requires-python = ">=3.10"
 dependencies = ["requests>=2.31"]

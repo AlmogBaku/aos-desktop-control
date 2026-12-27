@@ -102,7 +102,8 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
                 got["frame" if m.type == aiohttp.WSMsgType.BINARY else "state"] = m.data
             self.assertTrue(json.loads(got["state"])["running"])
             box = await self.app.app[service.BROWSER].page.locator("#n").bounding_box()
-            x, y = box["x"] + box["width"] - 4, box["y"] + 5
+            w, h = self.app.app[service.BROWSER].size
+            x, y = (box["x"] + box["width"] - 4) / w, (box["y"] + 5) / h
             for ev in ("down", "up"):
                 await ws.send_json({"type": "mouse", "ev": ev, "x": x, "y": y})
             for ev in ("down", "up"):

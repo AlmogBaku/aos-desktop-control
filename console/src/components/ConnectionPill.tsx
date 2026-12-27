@@ -14,7 +14,7 @@ export function ConnectionPill({
     state === "connected"
       ? "Connected"
       : state === "connecting"
-        ? "Reconnecting…"
+        ? "Connecting…"
         : "Disconnected";
   const dot =
     state === "connected"

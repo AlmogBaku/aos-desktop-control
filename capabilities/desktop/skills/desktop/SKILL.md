@@ -1,6 +1,6 @@
 ---
 name: desktop
-description: Use a real browser with saved logins to do work on a website - open pages, read them, click, fill in forms, and see what it shows. Use when a task needs a site that a plain fetch cannot handle (a login, a form, a page built by JavaScript, a CAPTCHA), or when the person asks to see your browser. Do NOT use to read a public page that a web search or fetch tool can read, and not for a guest's recording (that is segment).
+description: Use a real browser with saved logins to do work on a website - open pages, read them, click, fill in forms, and see what it shows. Use when a task needs a site that a plain fetch cannot handle (a login, a form, a page built by JavaScript, a CAPTCHA), or when the person asks to see your browser. Do NOT use to read a public page that a web search or fetch tool can read, and not to read a guest's screen recording.
 ---
 
 # desktop

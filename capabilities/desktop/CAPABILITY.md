@@ -17,21 +17,27 @@ repository (its `README.md`, Quick start). `curl -fs http://127.0.0.1:18090/desk
 when it is up. If it does not, stop and say so. Do not start it, or change its `.env`, without the
 person's yes.
 
-1. **The tool.** `uv tool install --from <capability dir>/tool aos-vncctl` puts `vncctl` on PATH.
-   Record the resolved binary as an `--artifact`; removal is `uv tool uninstall aos-vncctl`.
-2. **The server, per agent.** Register it per the cheat-sheet's `mapping.mcp` for each agent
-   `aos-cap mcps` lists. The token decides which browser the agent gets, so each agent needs its own:
-   `vncctl token <agent name> --env-file <that agent's .env>` writes the secret and prints one
-   `<name>:<hash>` line. The person adds that line to `AOS_DESKTOP_MCP_AGENTS` in the stack's `.env`,
-   adds `<name>=/var/lib/aos-desktop/browser/<n>` to `AOS_DESKTOP_BROWSERS`, and restarts the
-   recorder with `docker compose up -d recorder`. Never print the token.
+1. **The tool.** `uv tool install --from <capability dir>/tool aos-vncctl` puts `vncctl` on PATH. It
+   makes the tokens of step 2, and reads guests' recordings. Record the resolved binary as an
+   `--artifact`; removal is `uv tool uninstall aos-vncctl`.
+2. **The server, per agent.** The token decides which browser an agent gets, so every agent has its
+   own. `<name>` is the agent's own name in the harness (a Hermes profile's name, not `main`), unique
+   on this server.
+   1. `vncctl token <name> --env-file <that agent's .env>` writes the secret and prints a
+      `<name>:<hash>` line. Never print the token.
+   2. In the `.env` of the stack's clone, add that line to `AOS_DESKTOP_MCP_AGENTS` and
+      `<name>=/var/lib/aos-desktop/browser/<n>` to `AOS_DESKTOP_BROWSERS`. `<n>` is a browser of
+      `compose.yaml` that no agent has yet: two agents never share one. None left → stop and say so.
+      Show the two lines and get a yes before you write them.
+   3. `docker compose up -d recorder` in the clone, before any test: a new token works only then.
+   4. Register the server per the cheat-sheet's `mapping.mcp` for each agent `aos-cap mcps` lists,
+      with the header exactly as declared: `${AOS_DESKTOP_MCP_TOKEN}` stays a name.
 3. **The chat.** The live view needs a chat that shows MCP Apps. A chat that reads the view itself
    (aos-ui on Hermes) needs its own token, listed in `AOS_DESKTOP_MCP_HOSTS`, as the `Authorization`
    header of the server `desktop` in its MCP Apps settings. Without such a chat the browser tools
    work, but nobody can take over: say so in the install summary.
-4. **Skills.** `desktop` goes to every agent that browses. {{skill: segment}} goes to the agent that
-   reads guests' recordings; leave it out when no guest is recorded.
-5. **Check.** The agent opens `https://example.com`, reads it, and calls {{tool: desktop/browser_show}}.
+4. **Skills.** Link both. {{skill: segment}} acts only on a guest's recording.
+5. **Check**, in a new session: the agent opens `https://example.com`, reads it, and calls {{tool: desktop/browser_show}}.
 
 ## Contracts to preserve
 

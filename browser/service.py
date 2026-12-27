@@ -65,6 +65,7 @@ class Browser:
         self.cast_lock = asyncio.Lock()
         self.cast_page = None
         self.frame = None
+        self.size = (1280, 800)  # of the page, which the picture may show smaller
         self.viewers: set[asyncio.Event] = set()
         self.used = time.monotonic()
 
@@ -151,7 +152,7 @@ class Browser:
             event.set()
 
     def _on_frame(self, frame):
-        self.frame = frame["data"]
+        self.frame, self.size = frame["data"], (frame["viewportWidth"], frame["viewportHeight"])
         self._notify()
 
     async def recast(self):
@@ -165,7 +166,8 @@ class Browser:
                 await old.screencast.stop()
             self.frame = None
             if want:
-                await want.screencast.start(on_frame=self._on_frame, quality=60)
+                self.size = w, h = await want.evaluate("() => [innerWidth, innerHeight]")
+                await want.screencast.start(on_frame=self._on_frame, quality=60, size={"width": w, "height": h})
                 self.cast_page = want
                 if self.frame is None:  # a still page sends no frame by itself
                     self.frame = await want.screenshot(type="jpeg", quality=60, scale="css")
@@ -284,7 +286,7 @@ class Browser:
         self.used = time.monotonic()
         kind, ev = e.get("type"), e.get("ev")
         if kind == "mouse":
-            await page.mouse.move(e["x"], e["y"])
+            await page.mouse.move(e["x"] * self.size[0], e["y"] * self.size[1])  # 0..1 of the picture
             if ev == "down":
                 await page.mouse.down(button=e.get("button", "left"), click_count=e.get("count", 1))
             elif ev == "up":

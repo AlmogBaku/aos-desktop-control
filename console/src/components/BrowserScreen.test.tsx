@@ -78,6 +78,15 @@ describe("BrowserScreen", () => {
     expect(socket().sent).toEqual([{ type: "key", ev: "down", key: "a" }]);
   });
 
+  it("sends a click as a fraction of the picture", async () => {
+    await open();
+    control(true, true);
+    const picture = screen.getByLabelText("The agent's browser");
+    picture.getBoundingClientRect = () => ({ left: 100, top: 50, width: 400, height: 200 }) as DOMRect;
+    fireEvent(picture, new MouseEvent("pointerdown", { clientX: 300, clientY: 100, bubbles: true }));
+    expect(socket().sent.at(-1)).toMatchObject({ type: "mouse", ev: "down", x: 0.5, y: 0.25 });
+  });
+
   it("sends a phone's text from the keyboard field", async () => {
     await open();
     control(true, true);
