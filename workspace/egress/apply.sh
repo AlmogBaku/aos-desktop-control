@@ -44,6 +44,9 @@ desired() { # the two chains as iptables-restore text (declaring a chain flushes
         echo "-A $IN -s $subnet -j $DENYJ"
     done
     for subnet in $(echo "$AOS_DESKTOP_WS_SUBNETS" | tr ',' ' '); do
+        # its own network holds only it and the practice page; hosts with bridge-nf-call-iptables=1
+        # send that traffic through here too (the server's own address is INPUT, rejected above)
+        echo "-A $FWD -s $subnet -d $subnet -j RETURN"
         for dest in $DENY; do
             echo "-A $FWD -s $subnet -d $dest -j $DENYJ"
         done

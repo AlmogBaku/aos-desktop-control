@@ -223,5 +223,10 @@
     <applicationIcons>no</applicationIcons>
     <manageDesktops>no</manageDesktops>
   </menu>
-  <applications />
+  <applications>
+    <!-- the browser fills the screen; its dialogs keep their own size -->
+    <application type="normal">
+      <maximized>yes</maximized>
+    </application>
+  </applications>
 </openbox_config>

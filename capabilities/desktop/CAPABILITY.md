@@ -24,7 +24,8 @@ person's yes.
    own. `<name>` is the agent's own name in the harness (a Hermes profile's name, not `main`), unique
    on this server.
    1. `vncctl token <name> --env-file <that agent's .env>` writes the secret and prints a
-      `<name>:<hash>` line. Never print the token.
+      `<name>:<hash>` line. Never print the token. An agent cloned from another one carries that
+      agent's token: add `--rotate`.
    2. In the `.env` of the stack's clone, add that line to `AOS_DESKTOP_MCP_AGENTS` and
       `<name>=/var/lib/aos-desktop/browser/<n>` to `AOS_DESKTOP_BROWSERS`. `<n>` is a browser of
       `compose.yaml` that no agent has yet: two agents never share one. None left → stop and say so.
@@ -35,9 +36,12 @@ person's yes.
 3. **The chat.** The live view needs a chat that shows MCP Apps. A chat that reads the view itself
    (aos-ui on Hermes) needs its own token, listed in `AOS_DESKTOP_MCP_HOSTS`, as the `Authorization`
    header of the server `desktop` in its MCP Apps settings. Without such a chat the browser tools
-   work, but nobody can take over: say so in the install summary.
+   work, but nobody can take over: say so in the install summary. A guest's chat also needs `desktop`
+   among the servers its gateway lets guests see (harness-gw: `guest.appServers`).
 4. **Skills.** Link both. {{skill: segment}} acts only on a guest's recording.
 5. **Check**, in a new session: the agent opens `https://example.com`, reads it, and calls {{tool: desktop/browser_show}}.
+   No tools → the server was down when the harness first tried it. Hermes retries by itself within
+   about ten minutes.
 
 ## Contracts to preserve
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Toaster } from "@/components/ui/sonner";
 import { toast } from "sonner";
 import { VncScreen, type ConnState } from "@/components/VncScreen";
@@ -154,6 +154,19 @@ function Console() {
 
   const onConnState = useCallback((s: ConnState) => setConn(s), []);
 
+  // As tall as the desktop's picture (a fixed 1366x768 screen), but never too short for the
+  // recording dialog on a phone.
+  const screen = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const fit = () => {
+      const r = screen.current?.getBoundingClientRect();
+      if (r?.width) bridge.setHeight(Math.max(340, Math.ceil(r.top + (r.width * 768) / 1366)));
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, [bridge]);
+
   // Replaced state (code 4001): show info, no reconnect button.
   if (replaced) {
     return (
@@ -181,7 +194,7 @@ function Console() {
         onNotes={setNotes}
         onFullscreen={fullscreenAvailable ? onFullscreen : undefined}
       />
-      <main className="relative min-h-0 flex-1 bg-[var(--surface-sunk)]">
+      <main ref={screen} className="relative min-h-0 flex-1 bg-[var(--surface-sunk)]">
         {wsUrl && (
           <VncScreen
             url={wsUrl}
