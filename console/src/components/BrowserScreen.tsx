@@ -28,7 +28,7 @@ const onPhone = () => window.matchMedia?.("(pointer: coarse)").matches ?? false;
 // who has control and drops input from anyone else; this view only sends and shows.
 export function BrowserScreen() {
   const bridge = useBridge();
-  const { t, canFullscreen } = useHost();
+  const { t, fullscreen, canFullscreen } = useHost();
   const canvas = useRef<HTMLCanvasElement>(null);
   const handBackButton = useRef<HTMLButtonElement>(null);
   const ws = useRef<WebSocket | null>(null);
@@ -117,6 +117,8 @@ export function BrowserScreen() {
     send({ type: "hand_back" });
     setHanded("sent");
     bridge.sendMessage(t.handBackMessage).catch(() => setHanded("failed"));
+    // Back to the chat, where the agent answers.
+    if (fullscreen) void bridge.requestDisplayMode("inline").catch(() => {});
   };
 
   useInput(canvas, control.you, send, { pan, pinch, leave: () => handBackButton.current?.focus() });

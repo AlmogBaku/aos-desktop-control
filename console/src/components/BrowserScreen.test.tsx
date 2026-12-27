@@ -89,6 +89,14 @@ describe("BrowserScreen", () => {
     expect(screen.queryByRole("button", { name: /take over/i })).not.toBeInTheDocument();
   });
 
+  it("returns to the chat after a hand-back from full screen", async () => {
+    const bridge = await open();
+    act(() => bridge.simulateHostContextChanged({ displayMode: "fullscreen", availableDisplayModes: ["inline", "fullscreen"] }));
+    control(true, true);
+    fireEvent.click(screen.getByRole("button", { name: /hand back/i }));
+    expect(bridge.displayModeRequests).toEqual(["inline"]);
+  });
+
   it("speaks the chat's language", async () => {
     const bridge = await open();
     act(() => bridge.simulateHostContextChanged({ locale: "he-IL" }));
