@@ -2,6 +2,7 @@
 name = "aos-desktopctl"
 version = "0.3.3"
 description = "Read-only desktopctl: pull desktop session recordings and verify their integrity (aos-desktop, capability desktop)"
+license = "Apache-2.0"
 requires-python = ">=3.10"
 dependencies = ["requests>=2.31"]
 

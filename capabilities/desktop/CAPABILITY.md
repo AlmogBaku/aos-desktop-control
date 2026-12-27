@@ -13,7 +13,7 @@ mcps:
 # desktop — installer's briefing
 
 The server is a prerequisite: a Docker stack that runs from a clone of this capability's
-repository (its `README.md`, Quick start). `curl -fs http://127.0.0.1:18090/healthz` answers when it
+repository (its `README.md`, "Try it"). `curl -fs http://127.0.0.1:18090/healthz` answers when it
 is up. If it does not, stop and say so. Do not start it, or change its `.env`, without the person's
 yes.
 
@@ -35,7 +35,7 @@ yes.
       15 seconds, the time a browser needs to start: give the server a timeout of 120 seconds where
       the harness has one.
 3. **The chat.** The live view needs a chat that shows MCP Apps, and a public address of its own
-   (`AOS_DESKTOP_PUBLIC_URL`, Quick start). A chat that reads the view itself (aos-ui on Hermes)
+   (`AOS_DESKTOP_PUBLIC_URL`, "Try it"). A chat that reads the view itself (aos-ui on Hermes)
    needs its own token, listed in `AOS_DESKTOP_MCP_HOSTS`, as the `Authorization` header of the
    server `desktop` in its MCP Apps settings. Without such a chat the browser tools work, but nobody
    can take over: say so in the install summary. A guest's chat also needs `desktop` among the

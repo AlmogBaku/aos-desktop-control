@@ -2,27 +2,17 @@
 
 # aos-desktop
 
-**Desktops and browsers for AI agents, that a person can watch and take over inside the chat**
+### Your agent is stuck at a login. Take over, right in the chat.
 
-![MCP](https://img.shields.io/badge/MCP-tools_%2B_app-6d4aff?style=flat-square)
-![Go](https://img.shields.io/badge/server-Go-00ADD8?style=flat-square&logo=go&logoColor=white)
-![Docker](https://img.shields.io/badge/browsers-Docker-2496ED?style=flat-square&logo=docker&logoColor=white)
+Give your AI agent a real browser. When it meets a CAPTCHA, a login or a code, it asks you.<br>
+You do that one step in the same browser, hand it back, and it goes on.
 
-[How it works](#how-it-works) • [Quick start](#quick-start) • [Use it](#use-it) • [Settings](#settings) • [Security](#security) • [Development](#development)
+[![CI](https://github.com/AlmogBaku/aos-desktop/actions/workflows/ci.yml/badge.svg)](https://github.com/AlmogBaku/aos-desktop/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+[![MCP Apps](https://img.shields.io/badge/works_with-MCP_Apps-6d4aff)](https://github.com/modelcontextprotocol/ext-apps)
+[![Stars](https://img.shields.io/github/stars/AlmogBaku/aos-desktop?style=social)](https://github.com/AlmogBaku/aos-desktop/stargazers)
 
-</div>
-
-An agent can do most work on a website alone. Then it meets a CAPTCHA, a login or a code sent to your phone. aos-desktop shows you that same browser in the chat. You do the one step, hand it back, and the agent goes on.
-
-- **No screen until one is needed.** The agent works in a browser without a screen. It gets a screen when you want to look, or when a page needs a real mouse.
-- **You or the agent, never both.** While you have control, the agent sees nothing, not even a screenshot.
-- **Logins that last.** Each use case can keep its own saved logins. Without a name for them, a browser starts clean and saves nothing.
-- **Show it how.** Record a task and explain it aloud. The agent gets written steps. The text you type is counted, not saved.
-- **Nothing runs at rest.** Each browser is a container of its own. It starts on the first call, and is deleted after 15 minutes without use.
-- **On a phone too.** The view fills the screen, and sites show their mobile layout.
-
-> [!NOTE]
-> Today the desktop has one program: a browser. The agent controls the whole screen with mouse and keyboard, so other programs, such as a remote desktop client, can follow when a task needs one.
+**[Try it](#try-it)** • [How it works](#how-it-works) • [Why aos-desktop](#why-aos-desktop) • [Build on it](#build-on-it)
 
 <table>
 <tr>
@@ -30,52 +20,53 @@ An agent can do most work on a website alone. Then it meets a CAPTCHA, a login o
 <td width="50%"><img src="docs/control.png" alt="The person has control: the same page with a violet border, and a Done, hand back button"></td>
 </tr>
 <tr>
-<td align="center">The agent asks</td>
-<td align="center">You do it, and hand back</td>
+<td align="center"><b>Your agent asks</b></td>
+<td align="center"><b>You do it, and hand back</b></td>
 </tr>
 </table>
 
+</div>
+
+Agents are good at the boring part of the web: finding, clicking, filling in, checking. Then one login page stops everything, and you do the whole task yourself.
+
+With aos-desktop you do only the ten seconds that need a person.
+
+> ⭐ **Do you want agents that ask for help instead of giving up?** [Star the repo](https://github.com/AlmogBaku/aos-desktop) to follow along, and so that others find it.
+
 ## How it works
 
-```mermaid
-flowchart LR
-    agent([Agent]) -- "MCP tools" --> server
-    person([You, in the chat]) -- "live view, take over" --> server
-    server["<b>server</b><br/>control, logins,<br/>recordings"] -- "starts and deletes" --> b1["browser<br/>container"]
-    server --> b2["browser<br/>container"]
-    b1 --> filter{{"network filter"}}
-    b2 --> filter
-    filter --> web([Internet])
-```
+**1. You ask for something.** "Check when my order arrives."
 
-A takeover, from start to end:
+**2. Your agent gets to work.** It opens the shop in its own browser, out of your way. There is nothing to watch.
 
-```mermaid
-sequenceDiagram
-    participant A as Agent
-    participant S as aos-desktop
-    participant P as You
-    A->>S: browser_open (no screen)
-    A->>S: ask_human "Solve the CAPTCHA, then hand back"
-    S->>P: the live browser, in the chat
-    P->>S: Take over
-    Note over A,S: every action of the agent is refused
-    P->>S: Done, hand back
-    S->>A: a message in the chat
-    A->>S: browser_read, and goes on
-```
+**3. It meets a login, and asks you.** The page appears in your chat, live, with one line that says what it needs: *Log in, then hand back.*
 
-## Quick start
+**4. You take over.** Double-click and type, as in any browser. Your password goes into the page, never into the chat. The agent cannot see or do anything until you finish.
 
-You need:
+**5. You hand back, and it goes on.** "Your order arrives on Thursday." If you let it stay logged in, it often does not have to ask next time.
 
-- Linux, and Docker with Compose
-- an MCP client that shows [MCP Apps](https://github.com/modelcontextprotocol/ext-apps)
-- a domain name with TLS, for the live view
+### You can also show it how
+
+Some tasks are easier to show than to explain. Press **Record**, do the task once and say aloud what you are doing. Your agent gets it as written steps, and tells you what it understood.
+
+## Why aos-desktop
+
+- 🤝 **You and your agent share one browser.** No second window, no copied cookies, no starting again.
+- 🔒 **Your secrets stay out of the chat.** You type them in the page. While you have control, the agent does not even get a screenshot.
+- 🔑 **Log in once.** Each kind of task can keep its own logins, apart from the others.
+- 📱 **Help from your phone.** The view fills the screen, and sites show their mobile layout.
+- 🪶 **Nothing runs until you need it.** Each task gets a fresh browser, which is deleted when nobody uses it.
+- 🧩 **Not tied to one chat.** It is built on the open [MCP Apps](https://github.com/modelcontextprotocol/ext-apps) standard, so your client and your agent are your choice.
+- 🏠 **It is yours.** It runs on your own server, and is open source.
+
+## Try it
+
+You need a Linux server with Docker, an MCP client that shows MCP Apps, and a domain name for the live view.
 
 **1. Make the settings file and the data folder.** Then fill in the first part of `.env`: the user, Docker's group, the data folder and the public address.
 
 ```bash
+git clone https://github.com/AlmogBaku/aos-desktop.git && cd aos-desktop
 cp .env.example .env
 sudo install -d -m 700 -o "$(id -u)" -g "$(id -g)" /srv/aos-desktop /srv/aos-desktop/{recordings,state}
 ```
@@ -130,49 +121,30 @@ curl http://127.0.0.1:18090/healthz   # ok
 
 A browser can need 15 seconds to start. If your client has a timeout, set it to 120 seconds.
 
-### Which clients work
+**7. Ask your agent:**
 
-It uses the MCP Apps standard and nothing special to one client.
+> Open https://www.google.com/recaptcha/api2/demo, and ask me to solve the CAPTCHA.
+
+The page appears in the chat. Double-click it, solve the CAPTCHA, and hand it back.
+
+Did it work? [Give it a star ⭐](https://github.com/AlmogBaku/aos-desktop). Did it not? [Open an issue](https://github.com/AlmogBaku/aos-desktop/issues/new) and say which client you use.
+
+<details>
+<summary><b>Which clients work?</b></summary>
 
 | Client | State |
 |---|---|
-| the reference client of the MCP Apps project | tried: open, take over, hand back |
-| aos-ui with Hermes | tried |
-| other clients with MCP Apps | not tried; they must let an app show a frame from your domain (`frameDomains`) |
-| clients without MCP Apps | the agent can use the browser, but nobody can watch or take over |
+| the [reference client](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/basic-host) of MCP Apps | tried: open, take over, hand back |
+| [aos-ui](https://github.com/AlmogBaku/aos-ui) with Hermes | tried: everything |
+| other clients with MCP Apps | not tried yet; they must let an app show a frame from your domain (`frameDomains`) |
+| clients without MCP Apps | the agent can use the browser, but you cannot watch or take over |
 
 The server listens on its own machine only. A client on another machine needs a tunnel or a TLS proxy to port 18091.
 
-> [!TIP]
-> For an aos agent, install the capability in [`capabilities/desktop`](capabilities/desktop). It makes the keys, connects the server and adds the skill that tells the agent when to ask you.
+</details>
 
-## Use it
-
-Ask the agent in the chat:
-
-| You say | What happens |
-|---|---|
-| "Open example.com and tell me what is on it" | It works without a screen. You see only the answer. |
-| "Show me the browser" | The live browser opens in the chat. Double-click it, or press **Take over**, to use it. |
-| "Log in to my shop account and check my orders" | At the login it asks you. Then it goes on, and can stay logged in for next time. |
-| "Let me show you how I do this" | You take over, press **Record**, do the task and explain it aloud. |
-
-[API.md](API.md) has every tool, the rules that the server keeps, and the format of a recording.
-
-## Settings
-
-The settings are environment variables in `.env`. These are the ones you may want to change:
-
-| Variable | Default | Meaning |
-|---|---|---|
-| `AOS_DESKTOP_MAX_MACHINES` | `10` | browsers open at once, for everyone together; each needs 1 to 1.3 GB of memory |
-| `AOS_DESKTOP_IDLE_TIMEOUT` | `15m` | time without use until a browser is deleted |
-| `AOS_DESKTOP_VOICE_KEY` | empty | a file with an OpenAI key, to turn speech into text; empty means no voice |
-| `AOS_DESKTOP_RETENTION` | `336h` | time until a recording's pictures and audio are deleted; the written steps stay |
-
-[`.env.example`](.env.example) lists the others.
-
-## Security
+<details>
+<summary><b>What should I know about security?</b></summary>
 
 > [!WARNING]
 > The server controls Docker. Whoever breaks into it controls the host.
@@ -188,32 +160,28 @@ The settings are environment variables in `.env`. These are the ones you may wan
 > [!IMPORTANT]
 > A restart of the server closes the open browsers, and typed text is lost. Their names still work, and saved logins stay.
 
-## Development
+[SECURITY.md](SECURITY.md) says how to report a problem.
 
-| Folder | What it is |
-|---|---|
-| [`server/`](server) | the program that runs all the time: MCP tools, containers, live view, recordings (Go) |
-| [`machine/`](machine) | the image of a browser: Camoufox, Selkies and the recorder extension |
-| [`console/`](console) | the page that the chat shows around the live view (React) |
-| [`egress/`](egress) | the network filter |
-| [`capabilities/desktop/`](capabilities/desktop) | the aos capability: the skills, and `desktopctl` |
-| [`vectors/`](vectors) | examples of what a recording may hold, shared by the tests |
-| [`tools/`](tools) | checks with real containers |
+</details>
 
-```bash
-(cd server && make test lint)
-(cd console && bun install && bun run test && bun run build)
-(cd machine/extension && bun install && bun run test)
-(cd capabilities/desktop/tool && uv run pytest)
-tools/test-machine.sh   # the browser helper, inside its image
-tools/check.sh          # refusals, network and limits, on a real server
-```
+> [!NOTE]
+> The project is young. It has run on ARM64 Linux only so far. The desktop has a browser today; other programs can follow when a task needs one. [Tell us](https://github.com/AlmogBaku/aos-desktop/issues/new) which one you need.
 
-> [!CAUTION]
-> `tools/check.sh` stops the installed server for about three minutes. Open browsers close.
+## Build on it
 
-[DESIGN.md](DESIGN.md) has the design of the console.
+Do you build an agent that collects invoices or books appointments? Use this for its browser, its logins and its "ask a person" button.
+
+- **An [aos](https://github.com/AlmogBaku/aos) capability** adds `AlmogBaku/aos-desktop/desktop` to its `depends`. [The guide](capabilities/desktop/README.md#use-it-in-your-own-capability) has a complete example.
+- **Any other agent** connects to the MCP server. [The skill](capabilities/desktop/skills/desktop/SKILL.md) has instructions that you can copy.
+
+[API.md](API.md) has every tool and setting.
+
+## Join in
+
+[CONTRIBUTING.md](CONTRIBUTING.md) shows how the code is organized and how to check a change. Try it with a client that is not in the list above, and tell us what happened: that helps most now.
+
+If you like the idea, [**star aos-desktop ⭐**](https://github.com/AlmogBaku/aos-desktop).
 
 ---
 
-Private, all rights reserved. Third-party code: [`machine/extension/THIRD_PARTY.md`](machine/extension/THIRD_PARTY.md).
+[Apache License 2.0](LICENSE). Uses [Camoufox](https://github.com/daijro/camoufox), [Selkies](https://github.com/selkies-project/selkies) and [other open source](machine/extension/THIRD_PARTY.md).
