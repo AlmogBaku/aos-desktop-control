@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""desktop fixtures: tool pytest + vncctl pull happy path and refusals against a synthetic recording.
+"""desktop fixtures: tool pytest + desktopctl pull happy path and refusals against a synthetic recording.
 
-Builds a fake §6 recording dir from fixtures and verifies:
-  - pull happy path copies the §6 layout
+Builds a fake recording dir from fixtures and verifies:
+  - pull happy path copies the layout
   - pull refusals (bad ref, bad session, existing dest, schema_version mismatch,
     agentId mismatch)
   - belt-check refusals (value field, long string, disallowed key, option field)
@@ -25,7 +25,7 @@ AGENT = "guest-interviewer-eval"
 REF = "s-ev4ltest"
 SESSION = "session-20260922-100000"
 
-# §6 layout files expected after a successful pull
+# layout files expected after a successful pull
 LAYOUT_FILES = [
     "timeline.md", "steps.jsonl", "events.jsonl", "dom.jsonl",
     "net.jsonl", "nav.jsonl", "meta.json",
@@ -35,7 +35,7 @@ LAYOUT_FILES = [
 def tool_cmd(*args: str) -> list[str]:
     if shutil.which("uv"):
         return ["uv", "run", "--project", str(TOOL), *args]
-    return [sys.executable, "-m", "aos_vncctl.cli", *args[1:]]
+    return [sys.executable, "-m", "aos_desktopctl.cli", *args[1:]]
 
 
 def run_pytest() -> dict:
@@ -83,7 +83,7 @@ def run_pull(recs: Path, ref: str, session: str, dest: Path,
     env = {**os.environ, "GUEST_INTERVIEWER_AGENT": AGENT}
     if env_override:
         env.update(env_override)
-    cmd = tool_cmd("vncctl", "--recordings-dir", str(recs), "pull", ref, session, str(dest))
+    cmd = tool_cmd("desktopctl", "--recordings-dir", str(recs), "pull", ref, session, str(dest))
     if extra_args:
         cmd.extend(extra_args)
     r = subprocess.run(cmd, text=True, capture_output=True, env=env)
@@ -136,7 +136,7 @@ def check_refusals(recs: Path, tmp: Path) -> list[str]:
     dest4 = tmp / "r4"
     env = {**os.environ}
     env.pop("GUEST_INTERVIEWER_AGENT", None)
-    cmd = tool_cmd("vncctl", "--recordings-dir", str(recs), "pull", REF, SESSION, str(dest4))
+    cmd = tool_cmd("desktopctl", "--recordings-dir", str(recs), "pull", REF, SESSION, str(dest4))
     r = subprocess.run(cmd, text=True, capture_output=True, env=env)
     if r.returncode != 3:
         problems.append(f"missing agent env: expected exit 3, got {r.returncode}")

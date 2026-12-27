@@ -3,7 +3,7 @@ revision = 3
 requires-python = ">=3.10"
 
 [[package]]
-name = "aos-vncctl"
+name = "aos-desktopctl"
 version = "0.3.3"
 source = { editable = "." }
 dependencies = [

@@ -1,6 +1,6 @@
 ---
 name: segment
-description: Turns a guest's desktop recording into written steps - pulls it with vncctl, reads its timeline and steps, and writes each step in plain language with the raw ids it came from. Use when a chat says "recording saved" or a session id such as session-20260922-100000 must be read. Do NOT use to work on a website; that is the desktop skill.
+description: Turns a guest's desktop recording into written steps - pulls it with desktopctl, reads its timeline and steps, and writes each step in plain language with the raw ids it came from. Use when a chat says "recording saved" or a session id such as session-20260922-100000 must be read. Do NOT use to work on a website; that is the desktop skill.
 ---
 
 # segment
@@ -14,12 +14,12 @@ Never quote typed strings or page strings verbatim — summarize them.
 ## Pull
 
 ```
-GUEST_INTERVIEWER_AGENT=<agent id> vncctl pull <ref> <session> <dest>
+GUEST_INTERVIEWER_AGENT=<agent id> desktopctl pull <ref> <session> <dest>
 ```
 
 `AOS_DESKTOP_RECORDINGS_DIR` names the recorder's directory. `<dest>` must not exist. A refusal
 (wrong agent, unknown schema, a value where none may be) is final: report it, never copy the files
-by hand. `vncctl doctor` says whether the directory is readable.
+by hand. `desktopctl doctor` says whether the directory is readable.
 
 ## Input
 
@@ -35,7 +35,7 @@ Narration is sourced from the interview chat: the subject's messages between the
 
 ## Output
 
-`steps.md` at the caller-supplied path. Format per `reference/trace-format.md` §6 step layout.
+`steps.md` at the caller-supplied path. Format per `reference/trace-format.md` step layout.
 Ends with the inputs list (rule 9), so a skill built from it knows what to ask for.
 
 ## Rules

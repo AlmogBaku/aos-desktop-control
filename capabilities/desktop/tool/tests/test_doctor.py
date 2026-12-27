@@ -1,4 +1,4 @@
-"""Tests for vncctl doctor."""
+"""Tests for desktopctl doctor."""
 from __future__ import annotations
 
 import json

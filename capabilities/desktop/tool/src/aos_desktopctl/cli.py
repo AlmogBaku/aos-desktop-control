@@ -1,4 +1,4 @@
-"""vncctl — verbs: doctor, pull, token."""
+"""desktopctl — verbs: doctor, pull, token."""
 from __future__ import annotations
 
 import argparse
@@ -13,7 +13,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from .errors import EXIT_OK, EXIT_USAGE, VncctlError, refused, usage
+from .errors import EXIT_OK, EXIT_USAGE, ToolError, refused, usage
 from .pull import REF_RE, SESSION_RE, pull as do_pull
 
 _AGENT_ID_RE = re.compile(r"^[a-z0-9-]{1,64}$")
@@ -102,12 +102,9 @@ def cmd_doctor(a) -> int:
     if port_raw:
         try:
             import requests  # type: ignore
-            url = f"http://127.0.0.1:{port_raw}/desktop/healthz"
+            url = f"http://127.0.0.1:{port_raw}/healthz"
             r = requests.get(url, timeout=3)
-            body = r.json() if r.ok else {}
             report["healthz"] = {"ok": r.ok, "status": r.status_code, "url": url}
-            if "pool" in body:
-                report["pool"] = body["pool"]
         except Exception as e:
             report["healthz"] = {"ok": False, "error": str(e)}
 
@@ -142,7 +139,7 @@ def cmd_token(a) -> int:
     # Generate the token (32 random bytes → base64url without padding)
     token_bytes = secrets.token_bytes(32)
     token = base64.urlsafe_b64encode(token_bytes).rstrip(b"=").decode("ascii")
-    token_hash = hashlib.sha256(token.encode("ascii")).hexdigest()  # the recorder hashes the bearer string
+    token_hash = hashlib.sha256(token.encode("ascii")).hexdigest()  # the server hashes the bearer string
     operator_line = f"{agent_id}:{token_hash}"
 
     if env_file.exists():
@@ -196,20 +193,20 @@ def cmd_token(a) -> int:
 # --- parser ------------------------------------------------------------------
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="vncctl", description=__doc__)
+    p = argparse.ArgumentParser(prog="desktopctl", description=__doc__)
     p.add_argument("--recordings-dir", help="recordings directory (env AOS_DESKTOP_RECORDINGS_DIR)")
     sub = p.add_subparsers(dest="verb", required=True)
 
     d = sub.add_parser("doctor", help="check recordings dir accessibility and optional healthz")
-    d.add_argument("--port", help="recorder port for healthz probe (env AOS_DESKTOP_PORT; default 18090)")
+    d.add_argument("--port", help="server port for healthz probe (env AOS_DESKTOP_PORT; default 18090)")
 
-    pl = sub.add_parser("pull", help="copy a §6 recording export to dest")
+    pl = sub.add_parser("pull", help="copy a recording to dest")
     pl.add_argument("ref", help="recording ref (s-[a-z2-7]{8})")
     pl.add_argument("session", help="session id (session-YYYYMMDD-HHMMSS)")
     pl.add_argument("dest", help="destination path (must not exist)")
 
     tk = sub.add_parser("token",
-                        help="generate a bearer token for an interviewer MCP caller and write it to an env file")
+                        help="generate a bearer token for an MCP caller and write it to an env file")
     tk.add_argument("agent_id", metavar="agentId",
                     help="caller name matching ^[a-z0-9-]{1,64}$")
     tk.add_argument("--env-file", required=True, metavar="PATH",
@@ -234,10 +231,10 @@ def main(argv=None) -> int:
         elif a.verb == "token":
             return cmd_token(a)
         else:
-            sys.stderr.write(f"vncctl: unknown verb {a.verb!r}\n")
+            sys.stderr.write(f"desktopctl: unknown verb {a.verb!r}\n")
             return EXIT_USAGE
-    except VncctlError as e:
-        sys.stderr.write(f"vncctl {a.verb}: {e}\n")
+    except ToolError as e:
+        sys.stderr.write(f"desktopctl {a.verb}: {e}\n")
         return e.code
 
 

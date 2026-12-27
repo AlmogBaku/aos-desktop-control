@@ -17,13 +17,13 @@ repository (its `README.md`, Quick start). `curl -fs http://127.0.0.1:18090/desk
 when it is up. If it does not, stop and say so. Do not start it, or change its `.env`, without the
 person's yes.
 
-1. **The tool.** `uv tool install --from <capability dir>/tool aos-vncctl` puts `vncctl` on PATH. It
+1. **The tool.** `uv tool install --from <capability dir>/tool aos-desktopctl` puts `desktopctl` on PATH. It
    makes the tokens of step 2, and reads guests' recordings. Record the resolved binary as an
-   `--artifact`; removal is `uv tool uninstall aos-vncctl`.
+   `--artifact`; removal is `uv tool uninstall aos-desktopctl`.
 2. **The server, per agent.** The token decides which browser an agent gets, so every agent has its
    own. `<name>` is the agent's own name in the harness (a Hermes profile's name, not `main`), unique
    on this server.
-   1. `vncctl token <name> --env-file <that agent's .env>` writes the secret and prints a
+   1. `desktopctl token <name> --env-file <that agent's .env>` writes the secret and prints a
       `<name>:<hash>` line. Never print the token. An agent cloned from another one carries that
       agent's token: add `--rotate`.
    2. In the `.env` of the stack's clone, add that line to `AOS_DESKTOP_MCP_AGENTS` and

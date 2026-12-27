@@ -1,4 +1,4 @@
-"""Tests for vncctl token: creation, rotation, mode checks, hash verification."""
+"""Tests for desktopctl token: creation, rotation, mode checks, hash verification."""
 from __future__ import annotations
 
 import hashlib

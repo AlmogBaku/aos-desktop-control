@@ -1,4 +1,4 @@
-"""Tests for vncctl pull: regex pins, refusals, layout copy, belt check."""
+"""Tests for desktopctl pull: regex pins, refusals, layout copy, belt check."""
 from __future__ import annotations
 
 import json
@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from aos_vncctl.pull import REF_RE, SESSION_RE
+from aos_desktopctl.pull import REF_RE, SESSION_RE
 from conftest import make_recording, run_capturing
 
 AGENT = "guest-interviewer"
@@ -72,7 +72,7 @@ def test_pull_happy_path(tmp_path, monkeypatch, capsys):
     code, out, err = run_capturing(capsys, "--recordings-dir", str(recs),
                                    "pull", REF, SESSION, str(dest))
     assert code == 0, err
-    # §6 layout files present
+    # layout files present
     for f in ("timeline.md", "steps.jsonl", "events.jsonl", "dom.jsonl",
               "net.jsonl", "nav.jsonl", "meta.json"):
         assert (dest / f).exists(), f"missing {f}"
@@ -229,7 +229,7 @@ def test_pull_refuses_option_field_in_dom(tmp_path, monkeypatch, capsys):
 
 def test_belt_check_passes_allowed_events_keys(tmp_path, monkeypatch, capsys):
     """All allowed key values in events.jsonl should pass the belt check."""
-    from aos_vncctl.belt import _EVENTS_KEY_ALLOWLIST
+    from aos_desktopctl.belt import _EVENTS_KEY_ALLOWLIST
     recs = tmp_path / "recordings"
     events_lines = [
         json.dumps({"v": 1, "t": i * 100, "type": "key", "key": k})

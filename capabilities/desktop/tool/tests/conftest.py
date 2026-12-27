@@ -1,4 +1,4 @@
-"""Shared test fixtures for aos-vncctl tests."""
+"""Shared test fixtures for aos-desktopctl tests."""
 from __future__ import annotations
 
 import json
@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from aos_vncctl.cli import main
+from aos_desktopctl.cli import main
 
 
 def run(*argv: str, env_overrides: dict | None = None, monkeypatch=None):
@@ -22,7 +22,7 @@ def run_capturing(capsys, *argv: str):
     return code, cap.out, cap.err
 
 
-# §6 minimal recording layout
+# minimal recording layout
 VALID_META = {
     "schema_version": 1,
     "session": "session-20260922-120000",
@@ -40,7 +40,7 @@ VALID_META = {
 def make_recording(root: Path, ref: str, session: str, meta: dict | None = None,
                    events_lines: list[str] | None = None,
                    dom_lines: list[str] | None = None) -> Path:
-    """Create a minimal §6 recording directory. Returns the session path."""
+    """Create a minimal recording directory. Returns the session path."""
     src = root / ref / session
     src.mkdir(parents=True)
     m = dict(VALID_META)

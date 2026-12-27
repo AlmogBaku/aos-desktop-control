@@ -1,4 +1,4 @@
-"""vncctl pull — copy a §6 recording export from recordings_dir to dest."""
+"""desktopctl pull — copy a recording from recordings_dir to dest."""
 from __future__ import annotations
 
 import json
@@ -10,11 +10,9 @@ from pathlib import Path
 from .belt import run_belt_check
 from .errors import refused, usage
 
-# API.md §5 ref/session regexes
 REF_RE = re.compile(r"^s-[a-z2-7]{8}$")
 SESSION_RE = re.compile(r"^session-\d{8}-\d{6}$")
 
-# §6 layout: files to copy
 _FILES = [
     "timeline.md",
     "steps.jsonl",
@@ -22,15 +20,16 @@ _FILES = [
     "dom.jsonl",
     "net.jsonl",
     "nav.jsonl",
+    "transcript.jsonl",
     "meta.json",
 ]
 
 
 def pull(ref: str, session: str, dest: Path, recordings_dir: Path) -> dict:
-    """Copy a §6 recording export to dest, running all refusal checks first.
+    """Copy a recording to dest, running all refusal checks first.
 
-    The pictures (frames/) stay with the recorder: they can show what was typed, and the person was
-    told they are deleted after the recorder's retention. A copy would outlive that promise.
+    The pictures (frames/) and the audio stay with the server: they can show what was typed, and the
+    person was told when they are deleted. A copy would outlive that promise.
     Returns a summary dict.
     """
     # Regex validation
@@ -76,7 +75,7 @@ def pull(ref: str, session: str, dest: Path, recordings_dir: Path) -> dict:
         msg = "belt check failed:\n" + "\n".join(f"  {v}" for v in violations)
         raise refused(msg)
 
-    # Copy §6 layout
+    # Copy layout
     dest.mkdir(parents=True)
     copied_files: list[str] = []
     missing_files: list[str] = []

@@ -3,12 +3,12 @@
 
 ## Contents
 
-- §5 Layer formats
-- §6 Export layout (pull output)
+- Layer formats
+- Export layout (pull output)
 
-Extracted from API.md §5 and §6. One hop — read this instead of the API contract.
+Extracted from API.md and . One hop — read this instead of the API contract.
 
-## §5 Layer formats
+## Layer formats
 
 ### events.jsonl (input layer, from the RFB tap)
 
@@ -71,14 +71,14 @@ Extracted from API.md §5 and §6. One hop — read this instead of the API cont
 
 `inv_tid` may appear in older recordings — tolerate, do not require.
 
-## §6 Export layout (pull output)
+## Export layout (pull output)
 
-`vncctl pull <ref> <session> <dest>` copies exactly:
+`desktopctl pull <ref> <session> <dest>` copies exactly:
 
 ```
 <dest>/
-  timeline.md       — human-readable timeline (§6 format)
-  steps.jsonl       — structured steps (§6 format)
+  timeline.md       — human-readable timeline ( format)
+  steps.jsonl       — structured steps ( format)
   events.jsonl      — input layer
   dom.jsonl         — dom layer
   net.jsonl         — net layer
@@ -89,7 +89,7 @@ Extracted from API.md §5 and §6. One hop — read this instead of the API cont
 The pictures (`frames/`) are not copied. They can show typed text, and the recorder deletes them after its
 retention.
 
-### steps.jsonl format (§6)
+### steps.jsonl format ( )
 
 ```
 {v, i, t, action, dom, net:[...], frames:{before,after}, narration:[]}
@@ -101,7 +101,7 @@ retention.
 - `frames` is `{before: "NNNNN.png", after: "NNNNN.png"}`.
 - `narration` is always `[]` in v0.3; narration is in the interview chat, not in the recording.
 
-### timeline.md format (§6)
+### timeline.md format ( )
 
 ```
 # Recording <session>

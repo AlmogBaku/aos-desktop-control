@@ -2,18 +2,16 @@
 
 Verifies dom.jsonl, net.jsonl, nav.jsonl, events.jsonl:
   - URL fields are reduced (≤ 2 KiB, correct scheme, no fragment, no leaked values,
-    no unreplaced opaque path segments) — mirrors reducedURL from supervisor/proto.go
+    no unreplaced opaque path segments)
   - Token fields (el.id, el.hooks.*) are reduced (no long digit runs, no opaque tokens)
-    — mirrors reducedToken from supervisor/proto.go
   - All other strings ≤ 80 code points, no C0/C1 controls or Unicode format chars (Cf)
-    — mirrors capText / boundedString from supervisor/proto.go
   - text-as-label rule: el.text only on non-editable elements, label roles, non-type actions
   - sensitive: true ⇒ no text, no placeholder, no value_len in the record
   - Header fields carry names only (no ':' or '=')
   - Body fields have only kind + shape|fields|size
   - No `value` fields in events or dom
   - No `option` field in dom records
-  - key values within the API.md §5 allowlist for their layer
+  - key values within the allowlist for their layer
 Fails loudly on any violation; does not fix or skip.
 """
 from __future__ import annotations
@@ -25,10 +23,10 @@ from pathlib import Path
 from typing import Any
 
 # ---------------------------------------------------------------------------
-# Compiled patterns — mirror supervisor/proto.go exactly
+# Compiled patterns, as in server/internal/records
 # ---------------------------------------------------------------------------
 
-# §7 reduced URL shape: scheme://host[/path][?k=…&k=…] — values must be literal "…",
+# reduced URL shape: scheme://host[/path][?k=…&k=…] — values must be literal "…",
 # no fragment, no userinfo.
 _REDUCED_URL_RE = re.compile(
     r'^[a-z][a-z0-9+.-]*:(//[^/?#@\s]{1,253}(/[^/?#\s]*)*'
@@ -36,11 +34,11 @@ _REDUCED_URL_RE = re.compile(
 )
 
 # Unreplaced opaque run detector, applied inside every path segment (digit run ≥ 4, hex ≥ 16,
-# word-char ≥ 24); plus: a segment of ≥ 16 chars holding ≥ 3 digits (mirrors proto.go reducedSegment).
+# word-char ≥ 24); plus: a segment of ≥ 16 chars holding ≥ 3 digits.
 _OPAQUE_RUN_RE = re.compile(r'\d{4,}|[0-9a-f]{16,}|[A-Za-z0-9_-]{24,}')
 _DIGIT_RE = re.compile(r'\d')
-_WORD_SEG_RE = re.compile(r'^[A-Za-z0-9_-]+$')  # the 16/3 rule applies to word segments only (§7)
-_MAX_SHAPE_KEYS_PER_OBJECT = 64  # §7: the reducer keeps ≤ 64 keys per object
+_WORD_SEG_RE = re.compile(r'^[A-Za-z0-9_-]+$')  # the 16/3 rule applies to word segments only ( )
+_MAX_SHAPE_KEYS_PER_OBJECT = 64  # : the reducer keeps ≤ 64 keys per object
 
 
 def _reduced_segment(seg: str) -> bool:
@@ -59,7 +57,7 @@ _KEY_GRAMMAR_RE = re.compile(
 )
 
 # ---------------------------------------------------------------------------
-# API.md §5: known fields per layer (mirrors proto.go onlyKeys); anything else is refused
+# known fields per layer; anything else is refused
 # ---------------------------------------------------------------------------
 
 _EVENTS_KEYS = frozenset({"v", "t", "type", "x", "y", "button", "key", "len", "ended_by", "frame", "reason", "error",
@@ -84,7 +82,7 @@ def _only_keys(violations: list[str], fname: str, line_no: int, obj: dict, allow
         violations.append(f"{fname}:{line_no}: {path} unknown fields (n {len(extra)})")
 
 # ---------------------------------------------------------------------------
-# API.md §5: key allowlists
+# key allowlists
 # ---------------------------------------------------------------------------
 
 _EVENTS_KEY_ALLOWLIST: frozenset[str] = frozenset({
@@ -99,7 +97,7 @@ _EVENTS_KEY_ALLOWLIST: frozenset[str] = frozenset({
 _DOM_KEY_ALLOWLIST: frozenset[str] = frozenset({"Enter", "Tab", "Escape"})
 
 # ---------------------------------------------------------------------------
-# API.md §7: text-as-label rule sets
+# text-as-label rule sets
 # ---------------------------------------------------------------------------
 
 _TEXT_ROLES: frozenset[str] = frozenset({
@@ -130,10 +128,10 @@ _MAX_SHAPE_KEYS = 512
 
 
 def is_reduced_url(s: str) -> bool:
-    """Return True iff s is a fully-reduced URL (mirrors reducedURL in proto.go).
+    """Return True iff s is a fully-reduced URL (as server/internal/records does).
 
     Rules:
-    - Matches the §7 reduced-URL regex (values must be "…", no fragment, no userinfo)
+    - Matches the reduced-URL regex (values must be "…", no fragment, no userinfo)
     - No '%' or '@' anywhere
     - Path portion contains no unreplaced opaque segment (≥4 digit run, ≥16 hex, ≥24 word)
     - Empty string is allowed for optional URL fields (e.g. el.href when absent)
@@ -158,7 +156,7 @@ def is_reduced_url(s: str) -> bool:
 
 
 def is_reduced_token(s: str) -> bool:
-    """Return True iff s is a reduced token (mirrors reducedToken in proto.go).
+    """Return True iff s is a reduced token (as server/internal/records does).
 
     Rules:
     - Empty or "{id}" → always accepted
@@ -198,7 +196,7 @@ def is_capped_text(s: Any) -> bool:
 
 
 def is_valid_skeleton(v: Any, _depth: int = 0, _count: list[int] | None = None) -> bool:
-    """Return True iff v is a valid body-shape skeleton (mirrors skeletonOK in proto.go).
+    """Return True iff v is a valid body-shape skeleton (as server/internal/records does).
 
     Rules:
     - Strings must be type names: "string", "number", "boolean", "null", "…", "unparsable"
@@ -238,7 +236,7 @@ def is_valid_skeleton(v: Any, _depth: int = 0, _count: list[int] | None = None) 
 
 
 def is_valid_header_names(lst: Any) -> bool:
-    """Return True iff lst is a valid header-names list (mirrors headerNames in proto.go).
+    """Return True iff lst is a valid header-names list (as server/internal/records does).
 
     Rules:
     - Must be a list
@@ -259,7 +257,7 @@ def is_valid_header_names(lst: Any) -> bool:
 
 
 def is_valid_body_shape(v: Any) -> bool:
-    """Return True iff v is a valid body-shape object (mirrors bodyShape in proto.go).
+    """Return True iff v is a valid body-shape object (as server/internal/records does).
 
     Rules:
     - Must be a dict with only keys {kind, shape, size, fields}
