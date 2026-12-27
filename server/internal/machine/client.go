@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"time"
@@ -22,6 +23,9 @@ const (
 
 // ErrGone means that nothing answers at the machine's address any more.
 var ErrGone = errors.New("the browser is not answering")
+
+// caller gives up early on an address where nothing is: a machine that ended does not refuse.
+var caller = &http.Client{Transport: &http.Transport{DialContext: (&net.Dialer{Timeout: 3 * time.Second}).DialContext}}
 
 // State is what another machine needs to go on where this one stopped. Identity is how sites
 // recognise the browser; Storage is its cookies and site storage.
@@ -134,10 +138,11 @@ func (m *Machine) do(ctx context.Context, method, host, path string, body any) (
 	}
 	req.Header.Set("Authorization", "Bearer "+m.Secret)
 	req.Header.Set("Content-Type", "application/json")
-	res, err := http.DefaultClient.Do(req)
+	res, err := caller.Do(req)
 	if err != nil {
 		var ue *url.Error
-		if errors.As(err, &ue) && ue.Timeout() {
+		var dial *net.OpError
+		if errors.As(err, &ue) && ue.Timeout() && (!errors.As(err, &dial) || dial.Op != "dial") {
 			return nil, errors.New("the browser took too long")
 		}
 		return nil, ErrGone

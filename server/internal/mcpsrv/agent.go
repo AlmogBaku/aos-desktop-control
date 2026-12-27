@@ -110,11 +110,11 @@ func (in opening) open(ctx context.Context, o Options, owner string, mode machin
 		if err != nil {
 			return nil, "", err
 		}
-		if _, err := sess.Open(ctx, mode, in.URL); err != nil {
+		if _, err := sess.Open(ctx, mode); err != nil {
 			o.Sessions.Forget(sess)
 			return nil, "", err
 		}
-		return sess, "", nil
+		return sess, "", in.visit(ctx, sess)
 	}
 	sess, err := o.Sessions.Find(owner, in.Name)
 	if err != nil {
@@ -124,10 +124,7 @@ func (in opening) open(ctx context.Context, o Options, owner string, mode machin
 	if in.Logins != "" && in.Logins != st.Logins {
 		return nil, "", errors.New("logins are chosen when a browser is first opened: leave name out to open a new one")
 	}
-	if st.Human && in.URL != "" {
-		return nil, "", session.ErrHuman
-	}
-	lost, err := sess.Open(ctx, mode, "")
+	lost, err := sess.Open(ctx, mode)
 	if err != nil {
 		return nil, "", err
 	}
@@ -138,12 +135,18 @@ func (in opening) open(ctx context.Context, o Options, owner string, mode machin
 	case st.Mode != "" && mode != "" && st.Mode != mode:
 		note = "The page was loaded again on the screen; text typed before is lost."
 	}
-	if in.URL != "" {
-		if _, _, err := sess.Act(ctx, false, browser("open", map[string]any{"url": in.URL})); err != nil {
-			return nil, "", err
-		}
+	return sess, note, in.visit(ctx, sess)
+}
+
+// visit opens the page. The browser stays open when the page does not load.
+func (in opening) visit(ctx context.Context, sess *session.Session) error {
+	if in.URL == "" {
+		return nil
 	}
-	return sess, note, nil
+	if _, _, err := sess.Act(ctx, false, browser("open", map[string]any{"url": in.URL})); err != nil {
+		return fmt.Errorf("%w (the browser %s is open)", err, sess.Name())
+	}
+	return nil
 }
 
 func browser(action string, args map[string]any) func(context.Context, *machine.Machine) (map[string]any, error) {
@@ -208,10 +211,7 @@ func addAgentTools(s *mcp.Server, o Options) {
 			if err != nil {
 				return nil, nil, err
 			}
-			if sess.Status().Human {
-				return nil, nil, session.ErrHuman
-			}
-			if _, err := sess.Open(ctx, machine.Headless, ""); err != nil {
+			if _, err := sess.Open(ctx, machine.Headless); err != nil {
 				return nil, nil, err
 			}
 			return text("The browser goes on without a screen. The page was loaded again: read it before you use a ref."), nil, nil
@@ -371,6 +371,9 @@ func onScreen(ctx context.Context, o Options, req *mcp.CallToolRequest, in named
 	failed := ""
 	out, lost, err := sess.Act(ctx, true, func(ctx context.Context, m *machine.Machine) (map[string]any, error) {
 		for i, st := range todo {
+			if sess.Wanted() {
+				return nil, session.ErrHuman
+			}
 			if _, err := m.Use(ctx, st.args()); err != nil {
 				if errors.Is(err, machine.ErrGone) {
 					return nil, err

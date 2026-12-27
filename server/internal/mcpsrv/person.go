@@ -99,7 +99,7 @@ func addGuestTool(s *mcp.Server, o Options) {
 				return nil, handleOut{}, errors.New("ref must match s-[a-z2-7]{8}")
 			}
 			g := o.Sessions.Guest(owner, in.Ref)
-			if _, err := g.Open(ctx, machine.Screen, ""); err != nil {
+			if _, err := g.Open(ctx, machine.Screen); err != nil {
 				return nil, handleOut{}, err
 			}
 			return text("desktop opened for " + in.Ref), handleOut{Handle: g.Handle()}, nil
@@ -129,7 +129,7 @@ func addPersonTools(s *mcp.Server, o Options) {
 
 	personTool(s, o, "view_open", "The address of the live view.", byHandle,
 		func(ctx context.Context, sess *session.Session, _ handleIn) (addressOut, error) {
-			if _, err := sess.Open(ctx, machine.Screen, ""); err != nil {
+			if _, err := sess.Open(ctx, machine.Screen); err != nil {
 				return addressOut{}, err
 			}
 			return addressOut{URL: o.Views.Open(sess), Status: status(o, sess)}, nil

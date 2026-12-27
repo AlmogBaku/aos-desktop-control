@@ -29,7 +29,7 @@ func setUp(t *testing.T) (*Server, *session.Session, *machinetest.Backend, strin
 		t.Fatal(err)
 	}
 	s, _ := m.Create("a", "")
-	if _, err := s.Open(ctx, machine.Screen, ""); err != nil {
+	if _, err := s.Open(ctx, machine.Screen); err != nil {
 		t.Fatal(err)
 	}
 	v := &Server{Log: log}

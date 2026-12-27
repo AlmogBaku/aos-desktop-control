@@ -71,6 +71,8 @@ func (t *Tracker) Message(msg string, now int64) []Event {
 			return nil
 		}
 		return t.key(uint32(sym), verb == "kd", now)
+	case "kr": // the window lost the keyboard: every key is up
+		clear(t.held)
 	case "co":
 		if text, ok := strings.CutPrefix(rest, "end,"); ok {
 			return t.text(utf8.RuneCountInString(text), now)

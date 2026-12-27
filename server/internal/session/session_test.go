@@ -38,8 +38,16 @@ func open(t *testing.T, m *Manager, owner, logins, url string) *Session {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Open(ctx, "", url); err != nil {
+	if _, err := s.Open(ctx, ""); err != nil {
 		t.Fatal(err)
+	}
+	if url != "" {
+		visit := func(ctx context.Context, m *machine.Machine) (map[string]any, error) {
+			return m.Act(ctx, map[string]any{"action": "open", "url": url})
+		}
+		if _, _, err := s.Act(ctx, false, visit); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return s
 }
@@ -52,18 +60,18 @@ func TestOneLimitForEveryone(t *testing.T) {
 	b := &machinetest.Backend{}
 	m := manager(t, b, t.TempDir(), 2)
 	open(t, m, "a", "", "https://one.test/")
-	if _, err := m.Guest("i", "s-aaaaaaaa").Open(ctx, machine.Screen, ""); err != nil {
+	if _, err := m.Guest("i", "s-aaaaaaaa").Open(ctx, machine.Screen); err != nil {
 		t.Fatal(err)
 	}
 	third, _ := m.Create("b", "")
-	if _, err := third.Open(ctx, "", ""); !errors.Is(err, ErrFull) {
+	if _, err := third.Open(ctx, ""); !errors.Is(err, ErrFull) {
 		t.Fatalf("third: %v, want ErrFull", err)
 	}
 	m.Sweep(ctx, time.Now().Add(16*time.Minute))
 	if b.Count() != 0 {
 		t.Fatalf("%d containers after the idle time, want 0", b.Count())
 	}
-	if _, err := third.Open(ctx, "", ""); err != nil {
+	if _, err := third.Open(ctx, ""); err != nil {
 		t.Fatalf("after the others ended: %v", err)
 	}
 }
@@ -123,7 +131,7 @@ func TestLoginsStayUnderTheirName(t *testing.T) {
 	b.Last().LogIn(cookie("first", "1"))
 	open(t, m, "a", "shopping", "")
 	b.Last().LogIn(cookie("second", "1"))
-	if _, err := one.Open(ctx, machine.Screen, ""); err != nil {
+	if _, err := one.Open(ctx, machine.Screen); err != nil {
 		t.Fatal(err)
 	}
 	if got := string(b.Last().Started().Storage); !strings.Contains(got, "first") {
@@ -160,7 +168,7 @@ func TestPersonOrAgentNeverBoth(t *testing.T) {
 	if err := s.Take(ctx); !errors.Is(err, ErrClosed) {
 		t.Errorf("take without a screen: %v, want ErrClosed", err)
 	}
-	if _, err := s.Open(ctx, machine.Screen, ""); err != nil {
+	if _, err := s.Open(ctx, machine.Screen); err != nil {
 		t.Fatal(err)
 	}
 	free := b.Last().Block()
@@ -169,14 +177,19 @@ func TestPersonOrAgentNeverBoth(t *testing.T) {
 	for len(b.Last().Acts()) == 0 {
 		time.Sleep(time.Millisecond)
 	}
+	headless := make(chan error, 1)
 	go func() { taken <- s.Take(ctx) }()
-	for !s.Status().Human {
+	for !s.Wanted() {
 		time.Sleep(time.Millisecond)
 	}
+	go func() { _, err := s.Open(ctx, machine.Headless); headless <- err }()
 	select {
 	case <-taken:
 		t.Fatal("the person got control while the agent's action still ran")
 	case <-time.After(20 * time.Millisecond):
+	}
+	if s.Status().Human {
+		t.Error("the person's input passes while the agent's action still runs")
 	}
 	free()
 	if err := <-acted; !errors.Is(err, ErrHuman) {
@@ -184,6 +197,9 @@ func TestPersonOrAgentNeverBoth(t *testing.T) {
 	}
 	if err := <-taken; err != nil {
 		t.Error(err)
+	}
+	if err := <-headless; !errors.Is(err, ErrHuman) || s.Screen() == nil {
+		t.Errorf("the agent closed the person's screen: %v", err)
 	}
 	if _, _, err := s.Act(ctx, false, read); !errors.Is(err, ErrHuman) {
 		t.Errorf("an action while a person has control: %v, want ErrHuman", err)

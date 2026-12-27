@@ -15,6 +15,7 @@ func TestTypedTextIsCountedNotKept(t *testing.T) {
 			events = append(events, tr.Message(m, 100)...)
 		}
 	}
+	send("kd,65513", "kr") // Alt+Tab to another window: its release never comes
 	for _, r := range "zqx" {
 		send(fmt.Sprintf("kd,%d", r), fmt.Sprintf("ku,%d", r))
 	}

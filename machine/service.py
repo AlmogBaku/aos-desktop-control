@@ -173,7 +173,9 @@ class Browser:
         state = state or {}
         self.identity = await asyncio.to_thread(self._identity, state.get("identity"))
         options = {**self.identity["options"], "user_data_dir": str(WORK / "profile"), "headless": not SCREEN, "no_viewport": True}
-        options["firefox_user_prefs"] = {**options["firefox_user_prefs"], "ui.systemUsesDarkTheme": 0}
+        options["firefox_user_prefs"] = {**options["firefox_user_prefs"], "ui.systemUsesDarkTheme": 0,
+            "browser.quitShortcut.disabled": True, "browser.tabs.closeWindowWithLastTab": False,
+        }  # fmt: skip
         if SCREEN:
             options["env"] = {**unpinned(options["env"]), **Screen.ENV}
         self.launcher = AsyncCamoucat(from_options=options, persistent_context=True, i_know_what_im_doing=True)
@@ -182,22 +184,24 @@ class Browser:
         if state.get("storage"):
             await context.set_storage_state(state["storage"])
         context.on("page", self._adopt)
-        context.on("close", lambda _: self._closed())
+        context.on("close", lambda _: self._ended())
         self.context = context
         self._adopt(context.pages[0] if context.pages else await context.new_page())
 
     async def stop(self):
         if self.context:
             launcher = self.launcher
-            self._closed()
+            self.context = self.page = None
             await launcher.__aexit__(None, None, None)
 
-    def _closed(self):
-        self.context = self.page = None
+    def _ended(self):
+        """A crash, or a person who quit it. The machine ends too, so nobody takes an empty browser for this one."""
+        if self.context:
+            os._exit(1)
 
     async def state(self) -> dict:
         if not self.context:
-            return {}
+            raise Refused("the browser is not open")
         return {
             "identity": self.identity,
             "storage": await self.context.storage_state(indexed_db=True),
@@ -379,7 +383,10 @@ async def start(request: web.Request) -> web.Response:
     async def work():
         await browser.start(body.get("state"))
         if re.match(r"https?://", body.get("url") or ""):
-            await browser.do_open({"url": body["url"]})
+            try:
+                await browser.do_open({"url": body["url"]})
+            except PlaywrightError:
+                pass  # the site is down: the browser is open all the same
         return await browser.where()
 
     return await answer(request, work())

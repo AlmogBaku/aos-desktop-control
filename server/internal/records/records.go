@@ -394,7 +394,7 @@ func onlyKeys(m map[string]any, allowed ...string) error {
 	ok := set(allowed...)
 	for k := range m {
 		if !ok[k] {
-			return fmt.Errorf("%w: unknown field %q", ErrSchema, k)
+			return fmt.Errorf("%w: unknown field", ErrSchema)
 		}
 	}
 	return nil
@@ -548,7 +548,7 @@ func skeletonOK(v any, depth int, count *int) error {
 		case "string", "number", "boolean", "null", "…", "unparsable":
 			return nil
 		}
-		return fmt.Errorf("leaf %q is not a type name", t)
+		return errors.New("a leaf is not a type name") // the log gets this: never the value
 	case []any:
 		if len(t) > 1 {
 			return errors.New("array shape must be a single union element")
@@ -573,7 +573,7 @@ func skeletonOK(v any, depth int, count *int) error {
 				return errors.New("too many keys")
 			}
 			if !keyGrammarRe.MatchString(k) {
-				return fmt.Errorf("key %q outside grammar", k)
+				return errors.New("a key is outside the grammar")
 			}
 			if err := skeletonOK(item, depth+1, count); err != nil {
 				return err
