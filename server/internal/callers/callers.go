@@ -1,5 +1,5 @@
-// Package callers authenticates MCP callers (M1): static bearer tokens, one per caller, of which the
-// recorder holds only sha256 hashes. Three roles: an interviewer (its name is the agentId, the only
+// Package callers authenticates MCP callers: static bearer tokens, one per caller, of which the
+// server holds only sha256 hashes. Three roles: an interviewer (its name is the agentId, the only
 // caller allowed open_desktop), an agent (its name picks its own browser) and an MCP Apps host (aos-ui's fallback; app-only tools, identity
 // from the handle). This package never logs or returns token material.
 package callers

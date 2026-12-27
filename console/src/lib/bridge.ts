@@ -34,7 +34,7 @@ export function openedBy(answer: unknown): Opened | null {
 }
 
 export function createBridge(): Bridge {
-  const app = new App({ name: "aos-desktop-console", version: "0.2.0" }, {}, { autoResize: false });
+  const app = new App({ name: "aos-desktop-console", version: "1" }, {}, { autoResize: false });
   let height = 440; // until the view has measured itself
   let resolve!: (o: Opened) => void;
   const opened = new Promise<Opened>((r) => (resolve = r));

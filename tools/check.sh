@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# Checks a running server with real containers: who may do what, logins, the limit, the network, and
+# closing. It takes about three minutes. One host has one server, so the installed one stops for
+# that time (its open browsers close, their names stay) and starts again at the end.
+# It needs the machine image, the network filter (docker compose up -d egress) and the internet.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+T=$(mktemp -d)
+server=0
+finish() {
+    [ $server = 0 ] || { kill $server; wait $server || true; }
+    rm -rf "$T"
+    [ -z "$was" ] || docker compose start server >/dev/null 2>&1
+}
+was=$(docker compose ps -q --status running server)
+trap finish EXIT
+(cd server && go build -o "$T/" ./cmd/aos-desktop ./cmd/devmcp)
+[ -z "$was" ] || docker compose stop server >/dev/null 2>&1
+
+key() { "$T/devmcp" token -out "$T/$1" -name "$1"; }
+mkdir "$T/rec" "$T/state" "$T/console" && echo page >"$T/console/index.html"
+export AOS_DESKTOP_PORT=18290 AOS_DESKTOP_MCP_PORT=18291 AOS_DESKTOP_PUBLIC_URL=http://127.0.0.1:18290
+export AOS_DESKTOP_RECORDINGS_DIR=$T/rec AOS_DESKTOP_STATE_DIR=$T/state AOS_DESKTOP_CONSOLE_DIR=$T/console
+export AOS_DESKTOP_MAX_MACHINES=3 AOS_DESKTOP_IDLE_TIMEOUT=1m AOS_DESKTOP_MCP_AGENTS AOS_DESKTOP_MCP_HOSTS
+AOS_DESKTOP_MCP_AGENTS="$(key a),$(key b)" AOS_DESKTOP_MCP_HOSTS="$(key host)"
+start() {
+    "$T/aos-desktop" >>"$T/log" 2>&1 &
+    server=$!
+    for _ in $(seq 40); do curl -fs "$AOS_DESKTOP_PUBLIC_URL/healthz" >/dev/null && return; sleep 0.25; done
+    cat "$T/log"; exit 1
+}
+call() { "$T/devmcp" call -url http://127.0.0.1:18291/mcp -token-file "$T/$1" "$2" "$3" 2>&1 || true; }
+machines() { docker ps -q --filter label=com.aos-desktop.machine | wc -l; }
+ok() { # what, the pattern that shows it, the answer
+    if grep -qiE -- "$2" <<<"$3"; then echo "ok    $1"; else echo "FAIL  $1"; echo "$3" | head -20; exit 1; fi
+}
+name() { grep -oE 'm-[0-9a-f]{8}' <<<"$1" | head -1; }
+ref() { grep -E "$1" <<<"$2" | grep -oE 'ref=e[0-9]+' | head -1 | cut -d= -f2; }
+site=https://the-internet.herokuapp.com
+
+start
+ok "nothing runs before the first call" '^0$' "$(machines)"
+
+echo "== logins"
+out=$(call a browser_open "{\"url\":\"$site/login\",\"logins\":\"demo\"}"); A=$(name "$out")
+page=$(call a browser_read "{\"name\":\"$A\"}")
+call a browser_type "{\"name\":\"$A\",\"ref\":\"$(ref 'textbox.*Username' "$page")\",\"text\":\"tomsmith\"}" >/dev/null
+out=$(call a browser_type "{\"name\":\"$A\",\"ref\":\"$(ref 'textbox.*Password' "$page")\",\"text\":\"SuperSecretPassword!\",\"submit\":true}")
+sleep 1
+ok "logged in without a screen" 'secure area' "$(call a browser_read "{\"name\":\"$A\"}")"
+H=$(call a ask_human "{\"name\":\"$A\",\"reason\":\"check\"}" | grep -oE '[0-9a-f]{32}' | head -1)
+ok "still logged in on the screen" 'secure area' "$(call a browser_read "{\"name\":\"$A\"}")"
+out=$(call a browser_open "{\"url\":\"$site/secure\"}"); N=$(name "$out")
+ok "no logins name: not logged in" 'login page' "$(call a browser_read "{\"name\":\"$N\"}")"
+O=$(name "$(call b browser_open "{\"url\":\"$site/secure\",\"logins\":\"demo\"}")")
+ok "another agent's logins of the same name: not logged in" 'login page' "$(call b browser_read "{\"name\":\"$O\"}")"
+
+echo "== who may do what"
+ok "one more than the limit" 'in use' "$(call a browser_open '{}')"
+ok "another agent's browser" 'unknown name' "$(call b browser_read "{\"name\":\"$A\"}")"
+ok "a name that does not exist" 'unknown name' "$(call a browser_read '{"name":"m-00000000"}')"
+ok "the chat cannot act as an agent" 'not allowed' "$(call host browser_read "{\"name\":\"$A\"}")"
+ok "an agent cannot take the person's place" 'unknown tool' "$(call a control "{\"handle\":\"$H\",\"do\":\"take\"}")"
+url=$(call host view_open "{\"handle\":\"$H\"}" | grep -oE 'http://127.0.0.1:18290/[0-9a-f]{32}/' | head -1)
+code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+ok "the live view opens" 200 "$(code "$url")"
+ok "an address nobody made" 404 "$(code "$AOS_DESKTOP_PUBLIC_URL/$(printf '0%.0s' {1..32})/")"
+for path in api/computer-use api/sessions api/apps/metadata.yml api/switch api/command; do
+    ok "closed: $path" 404404 "$(code "$url$path")$(code -X POST -H "Origin: $AOS_DESKTOP_PUBLIC_URL" "$url$path")"
+done
+ok "another site's page cannot connect" 403 "$(code -H 'Origin: https://other.test' "${url}api/websockets")"
+ok "no upload before Take over" 403 "$(code -X POST -H "Origin: $AOS_DESKTOP_PUBLIC_URL" "${url}api/upload")"
+call host control "{\"handle\":\"$H\",\"do\":\"take\"}" >/dev/null
+ok "the agent waits while a person has control" 'a person has control' "$(call a browser_key "{\"name\":\"$A\",\"key\":\"Tab\"}")"
+call host control "{\"handle\":\"$H\",\"do\":\"hand_back\"}" >/dev/null
+ok "and goes on after Hand back" 'secure' "$(call a browser_key "{\"name\":\"$A\",\"key\":\"Tab\"}")"
+
+echo "== what a browser reaches"
+C=$(docker ps -q --filter label=com.aos-desktop.machine="$A")
+peer=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(docker ps -q --filter label=com.aos-desktop.machine="$N")")
+here=$(ip -4 -o addr show scope global | awk '{split($4, a, "/"); print a[1]}' | sort -u)
+targets="1.1.1.1:443 $peer:8081 $peer:8080 169.254.169.254:80 100.100.100.100:53 192.168.1.1:80"
+for a in $here 172.30.44.1; do targets="$targets $a:22 $a:18290"; done
+reached=$(docker exec -i "$C" python - $targets <<'P'
+import socket, sys
+from concurrent.futures import ThreadPoolExecutor
+def reach(a):
+    s = socket.socket(); s.settimeout(3)
+    try: s.connect((a.split(":")[0], int(a.split(":")[1]))); return a
+    except OSError: return ""
+print("reached:", *filter(None, ThreadPoolExecutor(16).map(reach, sys.argv[1:])))
+P
+)
+ok "the internet, but no other browser, this server, private network or tailnet ($(wc -w <<<"$targets") addresses)" '^reached: 1.1.1.1:443$' "$reached"
+ok "a page inside cannot use the control port" '401: unauthorized' "$(call a browser_open "{\"name\":\"$N\",\"url\":\"http://127.0.0.1:8081/state\"}"; call a browser_read "{\"name\":\"$N\"}")"
+
+echo "== after a restart, and when nobody uses it"
+kill $server; wait $server || true
+ok "stopping closes every browser" '^0$' "$(machines)"
+start
+ok "the same name goes on in a new browser, and says so" 'was closed' "$(call a browser_open "{\"name\":\"$A\"}")"
+ok "still logged in" 'secure area' "$(call a browser_read "{\"name\":\"$A\"}")"
+for _ in $(seq 30); do [ "$(machines)" = 0 ] && break; sleep 3; done
+ok "closed after the idle time" '^0$' "$(machines)"
+ok "no typed text, key or cookie in the log" '^0$' "$(grep -cE "SuperSecret|$(cat "$T/a" "$T/b" "$T/host" | paste -sd'|')|rack.session" "$T/log" || true)"
+echo "all good"

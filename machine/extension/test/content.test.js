@@ -1,4 +1,4 @@
-// content.test.js — behavioural tests for content.js per API.md §9
+// content.test.js — behavioural tests for content.js (API.md §5, §7)
 // Loads redact.js + dom-accessibility-api.umd.js + content.js into a jsdom window
 // with a fake browser stub. Drives recording mode via the onMessage listener seam.
 // Requires: jsdom@^25 (devDependency), node:test, node:assert.

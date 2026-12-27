@@ -56,7 +56,6 @@ def make_recording(root: Path, ref: str, session: str, meta_override: dict | Non
         "agentId": AGENT,
         "started_at": "2026-09-22T10:00:00Z",
         "ended_at": "2026-09-22T10:05:00Z",
-        "geometry": [1366, 768],
         "clock_offset_ms": 0,
         "layers": ["input", "dom", "net", "nav"],
         "caps_hit": [],
@@ -64,7 +63,7 @@ def make_recording(root: Path, ref: str, session: str, meta_override: dict | Non
     if meta_override:
         meta.update(meta_override)
     (src / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
-    (src / "timeline.md").write_text(f"# Recording {session}\n\n- geometry: 1366x768\n", encoding="utf-8")
+    (src / "timeline.md").write_text(f"# Recording {session}\n", encoding="utf-8")
     (src / "steps.jsonl").write_text(json.dumps({"v": 1, "i": 0, "t": 500, "action": "click", "dom": None, "net": [], "frames": {}, "narration": []}) + "\n", encoding="utf-8")
     (src / "events.jsonl").write_text("\n".join(events_lines or []) + ("\n" if events_lines else ""), encoding="utf-8")
     (src / "dom.jsonl").write_text("\n".join(dom_lines or []) + ("\n" if dom_lines else ""), encoding="utf-8")
@@ -100,7 +99,7 @@ def check_happy_path(recs: Path, tmp: Path) -> list[str]:
         if not (dest / f).exists():
             problems.append(f"happy path: missing {f}")
     if (dest / "frames").exists():
-        problems.append("happy path: frames/ was copied; pictures must stay with the recorder")
+        problems.append("happy path: frames/ was copied; pictures must stay on the server")
     try:
         summary = json.loads(out)
         if summary.get("ref") != REF:

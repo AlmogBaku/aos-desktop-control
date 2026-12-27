@@ -30,7 +30,6 @@ VALID_META = {
     "agentId": "guest-interviewer",
     "started_at": "2026-09-22T12:00:00Z",
     "ended_at": "2026-09-22T12:05:00Z",
-    "geometry": [1366, 768],
     "clock_offset_ms": 0,
     "layers": ["input", "dom", "net", "nav"],
     "caps_hit": [],

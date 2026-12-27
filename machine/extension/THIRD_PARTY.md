@@ -1,4 +1,4 @@
-# Third-party provenance — workspace extension
+# Third-party provenance — recorder extension
 
 - `vendor/openadapt-legacy/` — `manifest.json`, `content.js`, `background.js` copied unmodified from
   https://github.com/openadaptai/openadapt/tree/main/legacy/chrome_extension (MIT, © 2023 MLDSAI Inc.,

@@ -824,7 +824,7 @@
 				"unshare"
 			],
 			"action": "SCMP_ACT_ALLOW",
-			"comment": "Allow CLONE_NEWUSER for Firefox/Camoufox user-namespace sandbox (aos-desktop workspace)"
+			"comment": "Allow CLONE_NEWUSER for Firefox/Camoufox user-namespace sandbox (aos-desktop)"
 		},
 		{
 			"names": [

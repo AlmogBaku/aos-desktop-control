@@ -1,8 +1,8 @@
 // Package export implements step stitching (steps.jsonl) and timeline rendering
-// (timeline.md) from the five recorder input layers defined in API.md §5–§6.
+// (timeline.md) from the layers of a recording (API.md §5, §6).
 package export
 
-// EventRecord is one line from events.jsonl (RFB tap; input layer spine).
+// EventRecord is one line from events.jsonl (what the person did).
 // Unknown fields are silently ignored on read.
 type EventRecord struct {
 	V      int    `json:"v"`

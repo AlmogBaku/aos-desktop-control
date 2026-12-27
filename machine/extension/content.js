@@ -54,7 +54,7 @@
     if (!l && el.closest) l = el.closest("label");
     return l ? textWithoutControls(l) : "";
   }
-  // Accessible name under the §5 rule: never from content unless the role names a control.
+  // Accessible name under the rule in API.md §5: never from content unless the role names a control.
   function nameOf(el, textAllowed, label) {
     const al = el.getAttribute("aria-label"); if (al) return al;
     const lb = el.getAttribute("aria-labelledby");
@@ -146,7 +146,7 @@
   function attach() { if (attached) return; for (const [t, f] of L) document.addEventListener(t, f, true); attached = true; }
   function detach() { if (!attached) return; for (const [t, f] of L) document.removeEventListener(t, f, true); attached = false; }
 
-  // --- mode from the background (which learns it from the shim / supervisor) ---
+  // --- mode from the background (which learns it from the server) ---
   browser.runtime.onMessage.addListener((msg) => {
     if (!msg || msg.kind !== "mode") return;
     recording = msg.recording === true;

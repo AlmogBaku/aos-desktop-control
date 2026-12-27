@@ -1,6 +1,6 @@
-// background.test.js — behavioural tests for background.js per API.md §9
+// background.test.js — behavioural tests for background.js (API.md §5, §7)
 // Loads background.js into a VM context with a fake browser stub.
-// Drives the shim protocol via the native port's onMessage listener seam.
+// Drives the protocol via the native port's onMessage listener seam.
 // Requires: node:test, node:assert, node:vm.
 "use strict";
 const { test } = require("node:test");
@@ -16,7 +16,7 @@ const BG_SRC = fs.readFileSync(path.join(EXT_DIR, "background.js"), "utf-8");
 
 /**
  * Build a fresh VM context with background.js loaded.
- * Returns helpers to drive the fake shim protocol and inspect behaviour.
+ * Returns helpers to drive the fake protocol and inspect behaviour.
  */
 function makeBackground() {
   const portMessages = [];

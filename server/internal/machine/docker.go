@@ -102,7 +102,8 @@ func (d *Docker) Start(ctx context.Context, name string, mode Mode) (*Machine, e
 			LogConfig:      container.LogConfig{Type: "json-file", Config: map[string]string{"max-size": "5m", "max-file": "1"}},
 			Resources: container.Resources{
 				Memory: d.limits.MemoryBytes, MemorySwap: d.limits.MemoryBytes,
-				NanoCPUs: int64(d.limits.CPUs * 1e9), PidsLimit: ptr(int64(1024)),
+				NanoCPUs: int64(d.limits.CPUs * 1e9), CPUShares: 128, // when the CPU is full, the host's other work goes first
+				PidsLimit: ptr(int64(1024)),
 			},
 		},
 	})

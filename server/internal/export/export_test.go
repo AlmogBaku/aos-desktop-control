@@ -216,7 +216,7 @@ func TestBacktickFence(t *testing.T) {
 	tl := export.RenderTimeline(in.Meta, steps, in.Transcript)
 
 	// The name "Copy ``` code" has a run of 3 backticks, so the inline span must use a
-	// computed fence of ≥ 4 backticks (D9): the raw run may appear only inside that span.
+	// computed fence of ≥ 4 backticks: the raw run may appear only inside that span.
 	if !strings.Contains(tl, "````Copy ``` code````") {
 		t.Errorf("element name not wrapped in a 4-backtick span:\n%s", tl)
 	}
