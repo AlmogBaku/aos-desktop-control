@@ -34,8 +34,7 @@ The contract is API.md in the repository; this is the part a reader needs.
 
 - Strings ≤ 80 printable chars.
 - `text` is a label, never a value: present only when the element is not editable
-  AND its role ∈ {button, link, menuitem, menuitemcheckbox, menuitemradio, tab, option,
-  checkbox, radio, switch, heading, columnheader, rowheader} AND the action is not `type`/`key`.
+  AND its role ∈ {button, link, tab, checkbox, radio, switch, heading, columnheader} AND the action is not `type`/`key`.
 - `select` records carry `option_index` + `option_count`, never the option label.
 - `page.title` only for the top frame.
 - `sensitive: true` ⇒ no `value_len`, `text`, `placeholder`.
