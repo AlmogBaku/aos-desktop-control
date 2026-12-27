@@ -2,6 +2,7 @@ package mcpsrv
 
 import (
 	"context"
+	"fmt"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -14,8 +15,8 @@ import (
 	"github.com/AlmogBaku/aos-desktop/recorder/internal/callers"
 	"github.com/AlmogBaku/aos-desktop/recorder/internal/conn"
 	"github.com/AlmogBaku/aos-desktop/recorder/internal/conn/conntest"
+	"github.com/AlmogBaku/aos-desktop/recorder/internal/live"
 	"github.com/AlmogBaku/aos-desktop/recorder/internal/pool"
-	"github.com/AlmogBaku/aos-desktop/recorder/internal/ticket"
 )
 
 func agentHarness(t *testing.T) (*harness, browser.Set) {
@@ -25,10 +26,10 @@ func agentHarness(t *testing.T) (*harness, browser.Set) {
 		t.Fatal(err)
 	}
 	browsers := browser.Set{browser.New("ag-1", a.Dir), browser.New("ag-2", b.Dir)}
-	h := &harness{tickets: ticket.New()}
+	h := &harness{}
 	h.reg = conn.NewRegistry(pool.New(nil), func(string, string) conn.Recording { return &conntest.Rec{} }, time.Hour)
-	ts := httptest.NewServer(Handler(Options{Callers: set, Registry: h.reg, Tickets: h.tickets, Browsers: browsers,
-		WSOrigin: "wss://desktop.guest.example", Console: func() (string, error) { return "", nil }, Version: "test"}))
+	ts := httptest.NewServer(Handler(Options{Callers: set, Registry: h.reg, Streams: live.NewSet(), Browsers: browsers,
+		Console: func() (string, error) { return "", nil }, Version: "test"}))
 	t.Cleanup(ts.Close)
 	h.url = ts.URL
 	return h, browsers
@@ -57,30 +58,54 @@ func TestEachAgentReachesOnlyItsOwnBrowser(t *testing.T) {
 	}
 }
 
-func TestOnlyTheHostGetsATicketForTheLiveView(t *testing.T) {
-	h, browsers := agentHarness(t)
+// next polls until a message holds want, and returns the seq to go on from.
+func next(t *testing.T, host *mcp.ClientSession, handle, conn any, got float64, want string) float64 {
+	t.Helper()
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); {
+		out, msg := call(t, host, "live", map[string]any{"handle": handle, "conn": conn, "got": got})
+		if msg != "" || out["closed"] != nil {
+			t.Fatalf("poll: %v %q", out, msg)
+		}
+		got, _ = out["seq"].(float64)
+		if strings.Contains(fmt.Sprint(out["messages"]), want) {
+			return got
+		}
+	}
+	t.Fatalf("no message with %q", want)
+	return 0
+}
+
+func TestTheHostCarriesTheLiveView(t *testing.T) {
+	h, _ := agentHarness(t)
 	agent := h.session(t, "tok-ag-1")
 	out, msg := call(t, agent, "ask_human", map[string]any{"reason": "solve the CAPTCHA"})
-	if msg != "" || out["handle"] != browsers[0].Handle || out["view"] != "browser" {
+	if msg != "" || out["view"] != "browser" {
 		t.Fatalf("%v %q", out, msg)
 	}
-	args := map[string]any{"handle": out["handle"]}
-	if _, failed := text(t, agent, "ws_ticket", args); !failed {
-		t.Fatal("an agent got a ticket, so it could take control back")
+	hd := out["handle"]
+	if _, failed := text(t, agent, "live", map[string]any{"handle": hd}); !failed {
+		t.Fatal("an agent reached the live view, so it could take control back")
 	}
 	host := h.session(t, tokHost)
-	first, msg := call(t, host, "ws_ticket", args)
+	first, msg := call(t, host, "live", map[string]any{"handle": hd})
 	if msg != "" {
 		t.Fatal(msg)
 	}
-	args["viewer"] = first["viewer"]
-	second, _ := call(t, host, "ws_ticket", args)
-	if second["viewer"] != first["viewer"] {
-		t.Fatal("a reconnect lost the viewer, and with it control")
+	seq := next(t, host, hd, first["conn"], 0, "solve the CAPTCHA")
+	if _, msg := call(t, host, "live", map[string]any{"handle": hd, "conn": first["conn"], "n": 1, "send": []string{`t{"type":"take"}`}}); msg != "" {
+		t.Fatal(msg)
 	}
-	subject, err := h.tickets.Take(second["ticket"].(string))
-	if id, viewer, ok := ticket.CutBrowser(subject); err != nil || !ok || id != browsers[0].ID || viewer != first["viewer"] {
-		t.Fatalf("subject %q: %v", subject, err)
+	next(t, host, hd, first["conn"], seq, `"you":true`)
+	if out, failed := text(t, agent, "browser_read", nil); !failed || !strings.Contains(out, "a person has control") {
+		t.Fatalf("the agent acted during a takeover: %q", out)
+	}
+	// a new stream of the same viewer keeps control; another viewer only watches
+	again, _ := call(t, host, "live", map[string]any{"handle": hd, "viewer": first["viewer"]})
+	next(t, host, hd, again["conn"], 0, `"you":true`)
+	other, _ := call(t, host, "live", map[string]any{"handle": hd})
+	next(t, host, hd, other["conn"], 0, `"you":false`)
+	if out, _ := call(t, host, "live", map[string]any{"handle": hd, "conn": "unknown"}); out["closed"] == nil {
+		t.Fatalf("an unknown stream: %v", out)
 	}
 }
 

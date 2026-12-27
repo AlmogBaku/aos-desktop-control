@@ -54,4 +54,4 @@ colour is written in a component. No font is loaded. The language and the direct
 
 - `VncScreen` stays behind `memo`: a timer tick must not reconnect the desktop.
 - Use logical properties (`ms-`, `ps-`), so the layout works right to left.
-- A handle or a ticket is never stored or logged.
+- A handle or a stream id is never stored or logged.

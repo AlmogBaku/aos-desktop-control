@@ -53,7 +53,6 @@ const HANDLE = "e".repeat(32);
 
 function setup(bridgeOverrides?: Parameters<typeof createFakeBridge>[0]) {
   const bridge = createFakeBridge({
-    ws_ticket: () => ({ ticket: "fake-ticket", url: "ws://localhost/desktop/ws", expires_in: 60 }),
     record_start: () => ({ session: "session-20260101-120000" }),
     record_stop: () => ({ session: "session-20260101-120000" }),
     status: () => ({ ref: "s-aaaaaaaa", open: false }),
@@ -75,7 +74,7 @@ describe("Record disabled until capture notice accepted", () => {
     const user = userEvent.setup();
     const bridge = setup();
     render(<App />);
-    // Simulate handle arriving (makes ws_ticket resolve and wsUrl set)
+    // Simulate handle arriving (opens the stream)
     bridge.simulateToolResult({ handle: HANDLE });
 
     await user.click(await screen.findByTestId("record-btn"));
@@ -113,7 +112,7 @@ describe("Record disabled until capture notice accepted", () => {
   });
 
   it("offers no Record when no desktop is free", async () => {
-    const bridge = setup({ ws_ticket: () => Promise.reject(new Error("no desktop free")) });
+    const bridge = setup({ live: () => Promise.reject(new Error("no desktop free")) });
     render(<App />);
     bridge.simulateToolResult({ handle: HANDLE });
     expect(await screen.findByText("No desktop is free right now")).toBeInTheDocument();

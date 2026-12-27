@@ -5,70 +5,11 @@
 
 import { describe, it, expect } from "vitest";
 import { createFakeBridge } from "./bridge";
-import { _setBridge, getWsUrl, api } from "./api";
+import { _setBridge, api } from "./api";
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
 const HANDLE = "a".repeat(32); // valid 32-hex-char handle
-
-// ── getWsUrl ──────────────────────────────────────────────────────────────
-
-describe("getWsUrl — ws_ticket called with handle, URL built from result", () => {
-  it("calls ws_ticket and returns URL with ticket in query string", async () => {
-    const bridge = createFakeBridge({
-      ws_ticket: () => ({
-        ticket: "tok-abc",
-        url: "wss://recorder.example.com/desktop/ws",
-        expires_in: 60,
-      }),
-    });
-    _setBridge(bridge);
-    bridge.simulateToolResult({ handle: HANDLE });
-
-    const url = await getWsUrl();
-
-    expect(bridge.toolCalls[0]).toMatchObject({ name: "ws_ticket", handle: HANDLE });
-    expect(url).toBe("wss://recorder.example.com/desktop/ws?ticket=tok-abc");
-  });
-
-  it("URL-encodes the ticket in the query string", async () => {
-    const bridge = createFakeBridge({
-      ws_ticket: () => ({
-        ticket: "tok+with/special=chars",
-        url: "ws://localhost:18090/desktop/ws",
-        expires_in: 60,
-      }),
-    });
-    _setBridge(bridge);
-    bridge.simulateToolResult({ handle: HANDLE });
-
-    const url = await getWsUrl();
-
-    expect(url).toContain("?ticket=tok%2Bwith%2Fspecial%3Dchars");
-  });
-
-  it("reconnect requests a NEW ticket (ws_ticket called again)", async () => {
-    let callCount = 0;
-    const bridge = createFakeBridge({
-      ws_ticket: () => {
-        callCount++;
-        return {
-          ticket: `ticket-${callCount}`,
-          url: "ws://localhost:18090/desktop/ws",
-          expires_in: 60,
-        };
-      },
-    });
-    _setBridge(bridge);
-    bridge.simulateToolResult({ handle: HANDLE });
-
-    await getWsUrl(); // first connect
-    await getWsUrl(); // reconnect
-
-    expect(callCount).toBe(2);
-    expect(bridge.toolCalls.filter((c) => c.name === "ws_ticket")).toHaveLength(2);
-  });
-});
 
 // ── api.status ────────────────────────────────────────────────────────────
 
@@ -168,23 +109,6 @@ describe("api.stop — record_stop and recording saved message", () => {
 // ── handle not yet available ───────────────────────────────────────────────
 
 describe("api waits for handleReady", () => {
-  it("getWsUrl resolves after handle arrives", async () => {
-    const bridge = createFakeBridge();
-    _setBridge(bridge);
-
-    const urlPromise = getWsUrl();
-
-    // No tool calls yet — waiting for handle
-    expect(bridge.toolCalls).toHaveLength(0);
-
-    // Handle arrives
-    bridge.simulateToolResult({ handle: HANDLE });
-    const url = await urlPromise;
-
-    expect(url).toContain("?ticket=");
-    expect(bridge.toolCalls[0]?.name).toBe("ws_ticket");
-  });
-
   it("ignores a toolresult without a valid handle", async () => {
     const bridge = createFakeBridge();
     _setBridge(bridge);
@@ -193,7 +117,7 @@ describe("api waits for handleReady", () => {
     bridge.simulateToolResult({ handle: "z".repeat(32) });    // non-hex
     bridge.simulateToolResult({ handle: "a".repeat(33) });    // too long
 
-    // handleReady is still pending → ws_ticket not called yet.
+    // handleReady is still pending → no tool called yet.
     const raceResult = await Promise.race([
       bridge.handleReady.then(() => "resolved"),
       Promise.resolve("still-pending"),

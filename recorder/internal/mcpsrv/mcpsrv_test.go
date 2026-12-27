@@ -17,9 +17,9 @@ import (
 	"github.com/AlmogBaku/aos-desktop/recorder/internal/callers"
 	"github.com/AlmogBaku/aos-desktop/recorder/internal/conn"
 	"github.com/AlmogBaku/aos-desktop/recorder/internal/conn/conntest"
+	"github.com/AlmogBaku/aos-desktop/recorder/internal/live"
 	"github.com/AlmogBaku/aos-desktop/recorder/internal/pool"
 	"github.com/AlmogBaku/aos-desktop/recorder/internal/pool/pooltest"
-	"github.com/AlmogBaku/aos-desktop/recorder/internal/ticket"
 )
 
 // Synthetic tokens (hard rule 1): never real credentials.
@@ -31,10 +31,9 @@ func hashLine(name, tok string) string {
 }
 
 type harness struct {
-	url     string
-	reg     *conn.Registry
-	tickets *ticket.Tickets
-	free    uint64
+	url  string
+	reg  *conn.Registry
+	free uint64
 }
 
 func newHarness(t *testing.T, slots int) *harness {
@@ -46,9 +45,9 @@ func newHarness(t *testing.T, slots int) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &harness{tickets: ticket.New(), free: 1 << 40}
+	h := &harness{free: 1 << 40}
 	h.reg = conn.NewRegistry(pool.New(dirs), func(string, string) conn.Recording { return &conntest.Rec{} }, time.Hour)
-	ts := httptest.NewServer(Handler(Options{Callers: set, Registry: h.reg, Tickets: h.tickets, WSOrigin: "wss://desktop.guest.example",
+	ts := httptest.NewServer(Handler(Options{Callers: set, Registry: h.reg, Streams: live.NewSet(),
 		Console:   func() (string, error) { return "<!doctype html><title>console</title>", nil },
 		FreeBytes: func() (uint64, error) { return h.free, nil }, Version: "test"}))
 	t.Cleanup(ts.Close)
@@ -149,7 +148,7 @@ func TestToolsListVisibility(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]string{"open_desktop": "model", "ws_ticket": "app", "record_start": "app", "record_stop": "app", "status": "app"}
+	want := map[string]string{"open_desktop": "model", "live": "app", "record_start": "app", "record_stop": "app", "status": "app"}
 	if len(res.Tools) != len(want) {
 		t.Fatalf("tools: %d", len(res.Tools))
 	}
@@ -191,7 +190,7 @@ func TestHandleOwnership(t *testing.T) {
 	a, b, host := h.session(t, tokA), h.session(t, tokB), h.session(t, tokHost)
 	ha := open(t, a, "s-aaaa2222")
 	hb := open(t, b, "s-bbbb3333")
-	for _, tool := range []string{"ws_ticket", "record_start", "record_stop", "status"} {
+	for _, tool := range []string{"live", "record_start", "record_stop", "status"} {
 		_, eForeign := call(t, b, tool, map[string]any{"handle": ha})
 		_, eUnknown := call(t, b, tool, map[string]any{"handle": strings.Repeat("0", 32)})
 		_, eMalformed := call(t, b, tool, map[string]any{"handle": "x"})
@@ -200,7 +199,7 @@ func TestHandleOwnership(t *testing.T) {
 		}
 	}
 	// the app-only tools are the guest's controls: an interviewer is refused even for its own handle
-	for _, tool := range []string{"ws_ticket", "record_start", "record_stop", "status"} {
+	for _, tool := range []string{"live", "record_start", "record_stop", "status"} {
 		_, eOwn := call(t, a, tool, map[string]any{"handle": ha})
 		_, eUnknown := call(t, a, tool, map[string]any{"handle": strings.Repeat("0", 32)})
 		if eOwn == "" || eOwn != eUnknown {
@@ -212,23 +211,20 @@ func TestHandleOwnership(t *testing.T) {
 	}
 }
 
-func TestTicketAndRecordFlow(t *testing.T) {
+func TestLiveAndRecordFlow(t *testing.T) {
 	h := newHarness(t, 1)
 	a, host := h.session(t, tokA), h.session(t, tokHost)
 	hd := open(t, a, "s-aaaa2222")
-	m, e := call(t, host, "ws_ticket", map[string]any{"handle": hd})
-	if e != "" || m["url"] != "wss://desktop.guest.example/desktop/ws" || m["expires_in"] != float64(60) {
-		t.Fatalf("ws_ticket: %v %q", m, e)
+	c1, e := call(t, host, "live", map[string]any{"handle": hd})
+	if e != "" || c1["conn"] == nil {
+		t.Fatalf("live: %v %q", c1, e)
 	}
-	c := h.reg.ByHandle(hd)
-	if id, err := h.tickets.Take(m["ticket"].(string)); err != nil || id != c.ID {
-		t.Fatal("ticket not bound to the handle's connection")
+	// a second view replaces the first, which is told so
+	if _, e := call(t, host, "live", map[string]any{"handle": hd}); e != "" {
+		t.Fatal(e)
 	}
-	for i := 0; i < ticket.MaxPerConn; i++ {
-		call(t, host, "ws_ticket", map[string]any{"handle": hd})
-	}
-	if _, e := call(t, host, "ws_ticket", map[string]any{"handle": hd}); e == "" {
-		t.Fatal("ticket cap not enforced")
+	if m, _ := call(t, host, "live", map[string]any{"handle": hd, "conn": c1["conn"]}); m["closed"] != float64(live.CodeReplaced) && m["closed"] != float64(1006) {
+		t.Fatalf("replaced view: %v", m)
 	}
 
 	h.free = MinFreeBytes - 1
@@ -257,26 +253,7 @@ func TestConsoleResource(t *testing.T) {
 		t.Fatalf("read: %v", err)
 	}
 	c := res.Contents[0]
-	ui, _ := c.Meta["ui"].(map[string]any)
-	csp, _ := ui["csp"].(map[string]any)
-	cd, _ := csp["connectDomains"].([]any)
-	if c.MIMEType != ConsoleMIME || !strings.Contains(c.Text, "console") || len(cd) != 1 || cd[0] != "wss://desktop.guest.example" {
+	if c.MIMEType != ConsoleMIME || !strings.Contains(c.Text, "console") || c.Meta["ui"] != nil {
 		t.Fatalf("resource: %s %v", c.MIMEType, c.Meta)
-	}
-}
-
-func TestWSOrigin(t *testing.T) {
-	for in, want := range map[string]string{"https://desktop.guest.example": "wss://desktop.guest.example",
-		"http://127.0.0.1:18090": "ws://127.0.0.1:18090", "http://desktop.localhost:18090": "ws://desktop.localhost:18090",
-		"http://localhost": "ws://localhost", "http://[::1]:1": "ws://[::1]:1"} {
-		if got, err := WSOrigin(in); err != nil || got != want {
-			t.Errorf("%s → %q %v", in, got, err)
-		}
-	}
-	for _, bad := range []string{"", "http://desktop.guest.example", "https://x/", "https://x/p", "https://u@x", "ftp://x",
-		"https://x?q", "https://x; y", "wss://x", "http://localhost.evil.example"} {
-		if _, err := WSOrigin(bad); err == nil {
-			t.Errorf("%q accepted", bad)
-		}
 	}
 }

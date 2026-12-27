@@ -1,21 +1,18 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { BridgeContext, createFakeBridge, type MockBridge } from "@/lib/bridge";
+import { openLive } from "@/lib/live";
 import { BrowserScreen } from "./BrowserScreen";
 
 const VIEWER = "b".repeat(32);
 
 class FakeSocket {
   static all: FakeSocket[] = [];
-  static OPEN = 1;
-  readyState = 1;
   sent: Record<string, unknown>[] = [];
-  onopen?: () => void;
   onclose?: () => void;
   onmessage?: (e: { data: string }) => void;
-  constructor(public url: string) {
+  constructor(readonly viewer: string) {
     FakeSocket.all.push(this);
-    setTimeout(() => this.onopen?.(), 0);
   }
   send(s: string) {
     this.sent.push(JSON.parse(s));
@@ -27,15 +24,13 @@ class FakeSocket {
     });
   }
 }
+vi.mock("@/lib/live", () => ({ openLive: vi.fn(async () => new FakeSocket(VIEWER)) }));
 
 const socket = () => FakeSocket.all[FakeSocket.all.length - 1]!;
 const control = (you: boolean, human: boolean, reason = "") => socket().receive({ type: "control", you, human, reason });
 
 async function open(): Promise<MockBridge> {
-  const bridge = createFakeBridge({
-    ws_ticket: () => ({ ticket: "t", url: "ws://localhost/desktop/ws", expires_in: 60, viewer: VIEWER }),
-  });
-  vi.spyOn(bridge, "wsTicket");
+  const bridge = createFakeBridge();
   render(
     <BridgeContext.Provider value={bridge}>
       <BrowserScreen />
@@ -51,9 +46,7 @@ async function open(): Promise<MockBridge> {
 
 beforeEach(() => {
   FakeSocket.all = [];
-  vi.stubGlobal("WebSocket", FakeSocket);
 });
-afterEach(() => vi.unstubAllGlobals());
 
 describe("BrowserScreen", () => {
   it("shows the agent's reason, takes over, and hands back with a chat message", async () => {
@@ -143,6 +136,6 @@ describe("BrowserScreen", () => {
       socket().onclose?.();
     });
     await waitFor(() => expect(FakeSocket.all).toHaveLength(2), { timeout: 4000 });
-    expect(bridge.wsTicket).toHaveBeenLastCalledWith("a".repeat(32), VIEWER);
+    expect(openLive).toHaveBeenLastCalledWith(bridge, VIEWER);
   });
 });

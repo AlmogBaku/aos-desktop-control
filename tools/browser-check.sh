@@ -12,7 +12,7 @@ export AOS_DESKTOP_MCP_CLIENTS= AOS_DESKTOP_MCP_AGENTS AOS_DESKTOP_MCP_HOSTS
 AOS_DESKTOP_MCP_AGENTS="$("$DEV" token -out "$TK/a" -name agent-a),$("$DEV" token -out "$TK/b" -name agent-b)"
 AOS_DESKTOP_MCP_HOSTS="$("$DEV" token -out "$TK/host" -name host)"
 export AOS_DESKTOP_BROWSERS=agent-a=/var/lib/aos-desktop/browser/1,agent-b=/var/lib/aos-desktop/browser/2
-export AOS_DESKTOP_PUBLIC_ORIGIN=http://127.0.0.1:18090 AOS_DESKTOP_RECORDINGS_HOST_DIR="$TK/rec"
+export AOS_DESKTOP_RECORDINGS_HOST_DIR="$TK/rec"
 mkdir "$TK/rec"
 dc up -d --no-build egress browser-1 browser-2 recorder 2>&1 | tail -1
 for _ in $(seq 30); do curl -fs http://127.0.0.1:18090/desktop/healthz && break; sleep 0.5; done; echo
@@ -25,10 +25,10 @@ call a browser_open '{"url":"https://example.com/"}' | tee "$TK/out"; grep -q "E
 echo "== the other agent does not see it, and the host cannot act"
 call b browser_read | grep "not open" || fail "agent b reached agent a's browser"
 call host browser_read | grep "not allowed" || fail "the host acted"
-echo "== an agent gets no ticket for the live view; the host does"
+echo "== an agent cannot reach the live view; the host does"
 H=$(call a ask_human '{"reason":"check"}' | grep -o '[0-9a-f]\{32\}' | head -1)
-call a ws_ticket "{\"handle\":\"$H\"}" | grep -i "unknown tool" || fail "the agent got a ticket"
-call host ws_ticket "{\"handle\":\"$H\"}" | grep -o '"viewer":"' >/dev/null || fail "no ticket for the host"
+call a live "{\"handle\":\"$H\"}" | grep -i "unknown tool" || fail "the agent reached the live view"
+call host live "{\"handle\":\"$H\"}" | grep -o '"viewer":"' >/dev/null || fail "no live view for the host"
 echo "== this server, the private network and the tailnet are out of reach"
 for ip in 172.30.3.1 169.254.169.254 $(ip -4 -o addr show scope global | awk '{split($4,a,"/"); print a[1]}' | sort -u | grep -v '^172\.\(1[7-9]\|2\|30\)' | head -4) ${TAILNET_PEER:-}; do
     dc exec -T browser-1 python - "$ip" <<'PY' || fail "$ip answered"

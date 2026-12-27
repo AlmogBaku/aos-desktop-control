@@ -10,15 +10,10 @@ The recorder runs on the host network and binds two loopback listeners; the proc
 
 | Listener | Bind | Reached by | Serves |
 |---|---|---|---|
-| public | `127.0.0.1:<AOS_DESKTOP_PORT>` | the `desktop.<guest-host>` ingress | `GET /desktop/healthz`, `GET /desktop/ws?ticket=` — nothing else (404) |
-| MCP | `127.0.0.1:<AOS_DESKTOP_MCP_PORT>` | interviewer Hermes profiles; the MCP Apps host (aos-ui) | `/mcp` (streamable HTTP, stateless, JSON responses) — never exposed through the ingress |
+| health | `127.0.0.1:<AOS_DESKTOP_PORT>` | the operator, on the host | `GET /desktop/healthz` → `{ok, version, pool:{free,leased,broken}, connections}` — nothing else (404) |
+| MCP | `127.0.0.1:<AOS_DESKTOP_MCP_PORT>` | interviewer Hermes profiles; the MCP Apps host (aos-ui) | `/mcp` (streamable HTTP, stateless, JSON responses) |
 
-| Route | Auth | Purpose | Limits |
-|---|---|---|---|
-| `GET /desktop/healthz` | none | `{ok, version, pool:{free,leased,broken}, connections}` | — |
-| `GET /desktop/ws?ticket=<ticket>` | the ticket (§3) — the **only** credential; `Origin` is not checked (the MCP App sandbox has an opaque origin, `Origin: null`) | WebSocket, subprotocol `binary`, RFB bytes ↔ `lease.rfb_sock`; the tap reads this stream | unknown/used/expired ticket or a ticket for a connection that no longer exists → 401; closed lease → 409; one WS per connection: a second upgrade replaces the first (close code 4001) |
-
-Public response headers: `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, `Cache-Control: no-store`. No CORS headers.
+Neither is reachable from another machine. The live picture travels inside the chat's own tool calls (`live`, §3).
 
 MCP listener: `Cache-Control: no-store`, `nosniff`; request bodies ≤ 256 KiB; the SDK's localhost DNS-rebinding protection stays on. **Any request without a valid caller token, and any path other than `/mcp`, gets the same `404`** (no body difference, so the port does not reveal an MCP server to a caller without a token).
 
@@ -32,7 +27,7 @@ Each caller holds one static bearer token (32 random bytes, base64url), sent as 
 | `AOS_DESKTOP_MCP_AGENTS` | agent with its own browser (§10) | the browser tools, on its own browser only |
 | `AOS_DESKTOP_MCP_HOSTS` | MCP Apps host (aos-ui's fallback client) | the app-only tools for any live handle (the host scopes each call to the Session whose tool result carried the handle); never `open_desktop` |
 
-`vncctl token <agentId> [--rotate]` prints a new token once (for the profile's secret store) and its hash line (for the operator). Tokens travel over loopback only and are never logged; neither are handles or tickets.
+`vncctl token <agentId> [--rotate]` prints a new token once (for the profile's secret store) and its hash line (for the operator). Tokens travel over loopback only and are never logged; neither are handles, or what `live` carries.
 
 ## 3. Tools and resource
 
@@ -41,14 +36,22 @@ All tools set `_meta.ui.resourceUri = "ui://desktop/console"`. A handler failure
 | Tool | `_meta.ui.visibility` | Input | Result (`structuredContent`) | Rules |
 |---|---|---|---|---|
 | `open_desktop` | `["model"]` | `{ref}` | `{handle}`; text `desktop opened for <ref>` | interviewer callers only; leases or re-attaches the workspace for `(agentId, ref)` — the same `(agentId, ref)` always returns the same handle while the lease lives; pool full → frees the least recently seen lease of the **same** `agentId` that is not recording, else tool error `no desktop free` |
-| `ws_ticket` | `["app"]` | `{handle}` | `{ticket, url, expires_in:60}`; `url` = the ws form of `AOS_DESKTOP_PUBLIC_ORIGIN` + `/desktop/ws` | ticket = 32 random bytes base64url, single-use, ≤ 60 s, bound to the connection id, ≤ 3 outstanding per connection |
+| `live` | `["app"]` | `{handle, viewer?}` opens a stream; `{handle, conn, got}` polls; `{handle, conn, n, send}` sends input; `{handle, conn, close}` ends it | `{conn, viewer?}`; `{seq, messages, closed?}`; `{}`; `{}` | see **Live stream** below |
 | `record_start` | `["app"]` | `{handle}` | `{session}` | one open recording per connection; `< 256 MiB` free on the recordings volume → tool error `disk quota`; sends `record start <nonce> <t0>` to the workspace |
 | `record_stop` | `["app"]` | `{handle}` | `{session}` | stops, exports (§6); sends `record stop` |
 | `status` | `["app"]` | `{handle}` | `{ref, open, session?, t?}` | `t` = ms since the recording started; the console polls ≤ 1/s |
 
-**Lease lifetime**: from the first `open_desktop` of `(agentId, ref)` until idle (no WS and no open recording for `AOS_DESKTOP_IDLE_MINUTES`) or until the same interviewer moves to another ref with the pool full. A lease is never freed while recording. Closing a lease auto-stops an open recording first.
+**Lease lifetime**: from the first `open_desktop` of `(agentId, ref)` until idle (no live stream and no open recording for `AOS_DESKTOP_IDLE_MINUTES`) or until the same interviewer moves to another ref with the pool full. A lease is never freed while recording. Closing a lease auto-stops an open recording first.
 
-**Resource** `ui://desktop/console`, MIME `text/html;profile=mcp-app`, one single-file HTML document ≤ 2 MiB (the host cap), `_meta.ui.csp.connectDomains = [<ws origin>]` and no other domain. The ws origin is derived from `AOS_DESKTOP_PUBLIC_ORIGIN`: `https://h` → `wss://h`; `http://` is accepted only for `127.0.0.1`, `[::1]`, `localhost` and `*.localhost` (local testing); anything else refuses to start. The console reads `handle` from the `open_desktop` result, calls `ws_ticket`, opens the websocket, shows the capture notice (§8) before Record, and on Stop sends `ui/message` `recording saved: <session>` into the chat. Narration happens in the chat (typed or through the host's composer mic); the recorder has no narration input.
+**Resource** `ui://desktop/console`, MIME `text/html;profile=mcp-app`, one single-file HTML document ≤ 2 MiB (the host cap), no `_meta.ui.csp`: the view connects to nothing but the chat. The console reads `handle` from the `open_desktop` result, opens a stream with `live`, shows the capture notice (§8) before Record, and on Stop sends `ui/message` `recording saved: <session>` into the chat. Narration happens in the chat (typed or through the host's composer mic); the recorder has no narration input.
+
+**Live stream** (`recorder/internal/live`, `console/src/lib/live.ts`). A two-way message stream inside tool calls, for both views. A message is `t` + text or `b` + base64.
+- A poll answers as soon as there is a message, or after 15 s with none. `got` is the `seq` of the last answer that arrived; an answer that was not confirmed is given again. A newer poll ends an older one.
+- `n` numbers the input batches from 1; a repeated batch is taken once.
+- `closed` is a WebSocket close code: 4001 = another view replaced this one (guest desktop: one view at a time), 1006 = ended, open a new stream.
+- A stream belongs to its handle, and ends after 45 s without a poll.
+- The console makes at most 9 `live` calls a second: aos-ui's gateway allows a view 10.
+- Guest desktop: RFB bytes ↔ `lease.rfb_sock`; the tap reads this stream. Agent's browser: §10; only the newest picture waits for the view.
 
 ## 4. Workspace: driver, sockets, grammar, state
 
@@ -120,13 +123,12 @@ A **step** = one input action (the spine; every `events.jsonl` click/key/typed r
 
 | Key | Default | Meaning |
 |---|---|---|
-| `AOS_DESKTOP_PORT` | 18090 | public listener on `127.0.0.1` (§1) |
-| `AOS_DESKTOP_MCP_PORT` | 18091 | MCP listener on `127.0.0.1`; must differ from the public port |
+| `AOS_DESKTOP_PORT` | 18090 | health listener on `127.0.0.1` (§1) |
+| `AOS_DESKTOP_MCP_PORT` | 18091 | MCP listener on `127.0.0.1`; must differ from the health port |
 | `AOS_DESKTOP_MCP_CLIENTS` | — (required) | interviewer callers, `name:sha256hex` comma list (§2) |
 | `AOS_DESKTOP_MCP_HOSTS` | — (empty → warning: no console can call the app-only tools) | MCP Apps host callers, same format |
-| `AOS_DESKTOP_PUBLIC_ORIGIN` | — (required) | origin of the public listener as the browser sees it; yields the ticket `url` and `connectDomains` (§3) |
 | `AOS_DESKTOP_POOL_SIZE` | 2 | number of `AOS_DESKTOP_WORKSPACES` entries offered (the first N); the rest are ignored (the slice-4 exclusivity gate sets 1) |
-| `AOS_DESKTOP_IDLE_MINUTES` | 30 | lease idle timeout — idle = no WS connected AND no open recording for that long |
+| `AOS_DESKTOP_IDLE_MINUTES` | 30 | lease idle timeout — idle = no live stream AND no open recording for that long |
 | `AOS_DESKTOP_RETENTION_DAYS` | 14 | purge from recording end |
 | `AOS_DESKTOP_RECORDINGS_DIR` | `/var/lib/aos-desktop/recordings` | `0750 recorder:aos-desktop`, files `0640` |
 | `AOS_DESKTOP_WORKSPACES` | `/var/lib/aos-desktop/ws/1,/var/lib/aos-desktop/ws/2` | per-workspace shared volume dirs (each with `rfb.sock` + `workspace.sock`); the pool |
@@ -139,7 +141,7 @@ The console's capture notice (D9), shown before Record, names: pictures of this 
 
 ## 9. Test vectors and required tests
 
-`vectors/redact.json`: entries `{fn, in, out}` with `fn ∈ {reduceUrl, reduceToken, skeleton, capText, isSensitiveKey, reduceFormData, headerNames}`. The **extension** implements all seven and its tests pass every vector. The **supervisor** and the **vncctl belt** are gates, not reducers: their tests execute the same file as a gate check — every `out` passes the reduced-shape validation, every `in` that differs from its `out` is refused (`isSensitiveKey` has no gate counterpart: its effect is the omitted fields, checked by the `sensitive:true` rule). Go tests: missing/wrong token and unknown path → identical 404; `tools/list` visibility and `resourceUri`; `open_desktop` twice → same handle; host token refused `open_desktop`; bad ref refused; another interviewer's, unknown and malformed handles → one identical refusal, the host may use any live handle; pool full → tool error and another interviewer's lease untouched, own idle lease evicted; ticket replay, unknown ticket and ticket for a gone connection → 401, no Origin / `Origin: null` accepted; ticket cap; disk quota; console resource MIME + `connectDomains`; ws-origin derivation; idle sweep frees only idle leases (incl. after a relay ended); lease after failed reset → refused; stitch from fixture layers, unmatched-dom step, unattributed net, fence with backticks in a name. Extension tests: vectors, `isTrusted` filter, listeners absent when idle, tee byte-identical (headers and body), cap → `truncated` with budget released, `text` absent on editable elements and on `type`/`key`, `select` carries no option label, records with a foreign nonce dropped by the supervisor, **DOM name tests**: a label wrapping a `select`/`textarea` contributes none of their content; an `<output>`/contenteditable `aria-labelledby` referent yields `""`; an APG self-labelled `role=combobox` yields only the external label; a `role=button aria-haspopup=listbox` trigger yields no `text`. Spike gate (0a): see the plan.
+`vectors/redact.json`: entries `{fn, in, out}` with `fn ∈ {reduceUrl, reduceToken, skeleton, capText, isSensitiveKey, reduceFormData, headerNames}`. The **extension** implements all seven and its tests pass every vector. The **supervisor** and the **vncctl belt** are gates, not reducers: their tests execute the same file as a gate check — every `out` passes the reduced-shape validation, every `in` that differs from its `out` is refused (`isSensitiveKey` has no gate counterpart: its effect is the omitted fields, checked by the `sensitive:true` rule). Go tests: missing/wrong token and unknown path → identical 404; `tools/list` visibility and `resourceUri`; `open_desktop` twice → same handle; host token refused `open_desktop`; bad ref refused; another interviewer's, unknown and malformed handles → one identical refusal, the host may use any live handle; pool full → tool error and another interviewer's lease untouched, own idle lease evicted; live stream: lost answer given again, repeated input taken once, only the newest picture waits, replaced view gets 4001, a stream opens only with its own handle, an agent is refused; disk quota; console resource MIME, no `csp`; idle sweep frees only idle leases (incl. after a relay ended); lease after failed reset → refused; stitch from fixture layers, unmatched-dom step, unattributed net, fence with backticks in a name. Extension tests: vectors, `isTrusted` filter, listeners absent when idle, tee byte-identical (headers and body), cap → `truncated` with budget released, `text` absent on editable elements and on `type`/`key`, `select` carries no option label, records with a foreign nonce dropped by the supervisor, **DOM name tests**: a label wrapping a `select`/`textarea` contributes none of their content; an `<output>`/contenteditable `aria-labelledby` referent yields `""`; an APG self-labelled `role=combobox` yields only the external label; a `role=button aria-haspopup=listbox` trigger yields no `text`. Spike gate (0a): see the plan.
 
 ## 10. Agents' browsers
 
@@ -158,13 +160,13 @@ An agent works in its own browser and a person can take over the page it is on. 
 
 What an agent may do on a site is not this server's concern: there are no rules here.
 
-**Live view.** A host calls `ws_ticket {handle, viewer?}` with a browser's handle. The ticket is bound to that browser and one `viewer` id, which the reply returns; the console sends it again on a reconnect. The socket is the public `/desktop/ws`. Out: JPEG frames (binary), `{"type":"state",running,url,title}`, `{"type":"control",you,human,reason}`. In: `{"type":"take"}`, `{"type":"hand_back"}`, and input (`mouse`, `wheel`, `key`, `text`). Frames are produced only while somebody watches.
+**Live view.** A host opens a stream with `live {handle, viewer?}` (§3). It is bound to that browser and one `viewer` id, which the reply returns; the console sends it again on a reconnect. Out: JPEG frames (binary), `{"type":"state",running,url,title}`, `{"type":"control",you,human,reason}`. In: `{"type":"take"}`, `{"type":"hand_back"}`, and input (`mouse`, `wheel`, `key`, `text`). Frames are produced only while somebody watches.
 
 **Control** (`recorder/internal/browser`). The agent or one viewer holds it.
 - While a viewer holds it, every agent action, reading included, is refused with one fixed sentence that tells the agent to end its turn.
 - `take` waits for the agent's running action to end; that action's result is dropped.
 - Input from a viewer who does not hold control is dropped. Any viewer may take over from another.
-- A lost connection does not give control back. An agent cannot take it back: it has no tool for that and gets no ticket.
+- A lost connection does not give control back. An agent cannot take it back: it has no tool for that and may not call `live`.
 - Input is never logged.
 
 **Socket** `browser.sock` (group `aos-desktop`): `POST /act {action,…}` and `GET /view` (WebSocket). See `browser/service.py`.

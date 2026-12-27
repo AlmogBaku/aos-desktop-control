@@ -1,6 +1,6 @@
 // Package conn is the connection object (D7, M3): the only boundary between a verified MCP caller
 // and everything the recorder does for one subject. A Connection is created by open_desktop for
-// (agentId, ref), owns one lease, at most one WebSocket and its recording state, and is reached
+// (agentId, ref), owns one lease, at most one live stream and its recording state, and is reached
 // afterwards only by its random handle.
 package conn
 
@@ -47,7 +47,7 @@ type Connection struct {
 	mu         sync.Mutex
 	lease      *pool.Lease
 	rec        Recording
-	wsClose    func() // closes the live WebSocket, if any
+	wsClose    func() // closes the live stream, if any
 	wsGen      uint64 // bumps per installed closer, so a finished relay clears only its own
 	lastSeen   time.Time
 	closed     bool
@@ -190,7 +190,7 @@ done:
 	return c.rec.Stop(off, caps)
 }
 
-// Close ends everything: auto-stops an open recording, closes the WS, releases the lease.
+// Close ends everything: auto-stops an open recording, closes the live stream, releases the lease.
 func (c *Connection) Close() {
 	c.mu.Lock()
 	if c.closed {
@@ -317,7 +317,7 @@ func (r *Registry) ByHandle(h string) *Connection {
 	return found
 }
 
-// ByID returns the live connection with this id (ticket redemption).
+// ByID returns the live connection with this id.
 func (r *Registry) ByID(id string) *Connection {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -329,7 +329,7 @@ func (r *Registry) ByID(id string) *Connection {
 	return nil
 }
 
-// Sweep closes idle connections: no WS and no open recording for IdleTimeout (API.md §8).
+// Sweep closes idle connections: no live stream and no open recording for IdleTimeout (API.md §8).
 func (r *Registry) Sweep() {
 	now := r.Now()
 	r.mu.Lock()

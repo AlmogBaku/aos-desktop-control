@@ -20,11 +20,11 @@ import (
 	"github.com/AlmogBaku/aos-desktop/recorder/internal/callers"
 	"github.com/AlmogBaku/aos-desktop/recorder/internal/config"
 	"github.com/AlmogBaku/aos-desktop/recorder/internal/conn"
+	"github.com/AlmogBaku/aos-desktop/recorder/internal/live"
 	"github.com/AlmogBaku/aos-desktop/recorder/internal/mcpsrv"
 	"github.com/AlmogBaku/aos-desktop/recorder/internal/pool"
 	"github.com/AlmogBaku/aos-desktop/recorder/internal/recording"
 	"github.com/AlmogBaku/aos-desktop/recorder/internal/server"
-	"github.com/AlmogBaku/aos-desktop/recorder/internal/ticket"
 )
 
 // Exporter is set by main to the export package's entry point (steps.jsonl + timeline.md);
@@ -39,8 +39,7 @@ func newRootCmd() *cobra.Command {
 		Long: `aos-recorder serves two listeners. The MCP server on 127.0.0.1:<AOS_DESKTOP_MCP_PORT>
 (default 18091, path /mcp) takes bearer callers (AOS_DESKTOP_MCP_CLIENTS / AOS_DESKTOP_MCP_HOSTS)
 and offers open_desktop, the app-only desktop tools and the ui://desktop/console resource. The
-public listener on 127.0.0.1:<AOS_DESKTOP_PORT> (default 18090, behind the ingress) serves only
-/desktop/ws?ticket= and /desktop/healthz. Configuration is read only from AOS_DESKTOP_*
+listener on 127.0.0.1:<AOS_DESKTOP_PORT> (default 18090) serves only /desktop/healthz. Configuration is read only from AOS_DESKTOP_*
 environment variables (API.md §8); no .env is loaded.`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -69,10 +68,6 @@ func run(parent context.Context, cfg config.Config) error {
 	defer func() { _ = logger.Sync() }()
 	log := logger.Sugar()
 
-	wsOrigin, err := mcpsrv.WSOrigin(cfg.PublicOrigin)
-	if err != nil {
-		return err
-	}
 	set, err := callers.Parse(cfg.MCPClients, cfg.MCPHosts, cfg.MCPAgents)
 	if err != nil {
 		return err
@@ -97,7 +92,6 @@ func run(parent context.Context, cfg config.Config) error {
 	}
 	server.SetVersion(version)
 
-	tickets := ticket.New()
 	dirs := splitList(cfg.Workspaces)
 	if cfg.MCPClients == "" { // agents only: nobody can open a guest desktop
 		dirs = nil
@@ -132,9 +126,9 @@ func run(parent context.Context, cfg config.Config) error {
 		log.Infow("orphan recovery finalized sessions", "count", n)
 	}
 
-	srv := server.New(server.Options{Browsers: browsers}, tickets, registry, p, log)
-	mcpHandler := mcpsrv.Handler(mcpsrv.Options{Callers: set, Registry: registry, Tickets: tickets, Browsers: browsers,
-		WSOrigin: wsOrigin, Version: version, Log: log,
+	srv := server.New(registry, p)
+	mcpHandler := mcpsrv.Handler(mcpsrv.Options{Callers: set, Registry: registry, Streams: live.NewSet(), Browsers: browsers,
+		Version: version, Log: log,
 		Console:   consoleLoader(cfg.ConsoleDir, consoleFlags{RetentionDays: cfg.RetentionDays}),
 		FreeBytes: func() (uint64, error) { return freeBytes(cfg.RecordingsDir) }})
 
@@ -182,7 +176,7 @@ func run(parent context.Context, cfg config.Config) error {
 	}
 	log.Infow("aos-recorder starting", "addr", cfg.Addr(), "mcp_addr", cfg.MCPAddr(), "callers", set.Len(),
 		"workspaces", len(p.IDs()), "browsers", len(browsers))
-	return runServers(ctx, log, newSrv(cfg.Addr(), srv.Handler()), newSrv(cfg.MCPAddr(), mcpHandler))
+	return runServers(ctx, log, newSrv(cfg.Addr(), srv), newSrv(cfg.MCPAddr(), mcpHandler))
 }
 
 func splitList(s string) []string {

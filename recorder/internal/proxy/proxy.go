@@ -1,11 +1,10 @@
-// Package proxy bridges a browser noVNC WebSocket to the workspace's RFB socket
+// Package proxy bridges a noVNC view's stream to the workspace's RFB socket
 // and passively taps the client→server leg to feed the recorder.
 package proxy
 
 import (
 	"context"
 	"net"
-	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -13,11 +12,12 @@ import (
 	"github.com/gorilla/websocket"
 	"go.uber.org/zap"
 
+	"github.com/AlmogBaku/aos-desktop/recorder/internal/live"
 	"github.com/AlmogBaku/aos-desktop/recorder/internal/rfb"
 )
 
-// wsBufferSize is the read/write buffer size for both the WebSocket upgrader and
-// the TCP→WS copy buffer. 64 KiB comfortably holds a full RFB framebuffer row.
+// wsBufferSize is the workspace → view copy buffer. 64 KiB comfortably holds a full RFB
+// framebuffer row.
 const wsBufferSize = 64 << 10
 
 // dialTimeout bounds the dial to the workspace RFB socket (TCP fallback).
@@ -29,7 +29,7 @@ type Recorder interface {
 	Feed(events []rfb.Event)
 }
 
-// Proxy bridges a browser noVNC WebSocket to the workspace's RFB socket,
+// Proxy bridges a noVNC view's stream to the workspace's RFB socket,
 // and passively taps the client→server leg to feed the recorder.
 //
 // Design invariants:
@@ -41,30 +41,8 @@ type Recorder interface {
 //     cannot find message boundaries. Idle = no events: nothing reaches the
 //     recorder unless a recording is active.
 type Proxy struct {
-	workspaceAddr string
-	recorder      Recorder
-	log           *zap.SugaredLogger
-	upgrader      websocket.Upgrader
-}
-
-// NewProxy builds the proxy. The upgrader accepts any origin; CheckOrigin and
-// connection-object auth are added in the next slice (TODO(D7)).
-// A nil logger becomes a no-op.
-func NewProxy(workspaceAddr string, recorder Recorder, logger *zap.SugaredLogger) *Proxy {
-	if logger == nil {
-		logger = zap.NewNop().Sugar()
-	}
-	return &Proxy{
-		workspaceAddr: workspaceAddr,
-		recorder:      recorder,
-		log:           logger,
-		upgrader: websocket.Upgrader{
-			Subprotocols:    []string{"binary"}, // noVNC requests "binary"
-			CheckOrigin:     func(*http.Request) bool { return true },
-			ReadBufferSize:  wsBufferSize,
-			WriteBufferSize: wsBufferSize,
-		},
-	}
+	recorder Recorder
+	log      *zap.SugaredLogger
 }
 
 // dialWorkspace dials the workspace RFB socket. When the address starts with "/"
@@ -77,15 +55,9 @@ func dialWorkspace(addr string) (net.Conn, error) {
 	return net.DialTimeout("tcp", addr, dialTimeout)
 }
 
-// ServeWS handles GET /desktop/ws. It upgrades to WS, dials the workspace RFB
-// socket, and relays bidirectionally while tapping client→server.
-// The request context is propagated into the relay so a server shutdown
-// promptly tears the long-lived connection down.
-//
-// Relay bridges an upgraded WebSocket to the lease's RFB socket for one connection object;
-// the tap feeds rec while it reports active. Auth, origin and ticket checks happen in the
-// server before this is called (API.md §1).
-func Relay(ctx context.Context, ws *websocket.Conn, rfbSock string, rec Recorder, logger *zap.SugaredLogger) error {
+// Relay bridges a view's stream to the lease's RFB socket for one connection object; the tap feeds
+// rec while it reports active. The caller is checked before this is called (API.md §3).
+func Relay(ctx context.Context, ws live.Stream, rfbSock string, rec Recorder, logger *zap.SugaredLogger) error {
 	backend, err := dialWorkspace(rfbSock)
 	if err != nil {
 		return err
@@ -98,16 +70,11 @@ func Relay(ctx context.Context, ws *websocket.Conn, rfbSock string, rec Recorder
 	return nil
 }
 
-// Upgrader is the shared WebSocket upgrader (subprotocol binary; origin checked by the server).
-func Upgrader(checkOrigin func(*http.Request) bool) websocket.Upgrader {
-	return websocket.Upgrader{Subprotocols: []string{"binary"}, CheckOrigin: checkOrigin, ReadBufferSize: wsBufferSize, WriteBufferSize: wsBufferSize}
-}
-
 // relay copies bytes in both directions until either side closes or ctx is
 // cancelled. The client→server direction is tapped: a copy of each chunk feeds
 // a per-connection framer whose events are pushed to the recorder (only while
 // recording).
-func (p *Proxy) relay(ctx context.Context, ws *websocket.Conn, backend net.Conn) {
+func (p *Proxy) relay(ctx context.Context, ws live.Stream, backend net.Conn) {
 	var once sync.Once
 	done := make(chan struct{})
 	closeBoth := func() {
@@ -163,7 +130,6 @@ func (p *Proxy) relay(ctx context.Context, ws *websocket.Conn, backend net.Conn)
 	case <-done:
 	case <-ctx.Done():
 		_ = backend.SetReadDeadline(time.Now())
-		_ = ws.SetReadDeadline(time.Now())
 		closeBoth()
 		<-done
 	}

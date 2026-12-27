@@ -1,6 +1,6 @@
 // devmcp — DEVELOPMENT ONLY. A minimal MCP client for the recorder's round trip: mints a caller
 // token (printing only its hash line), calls tools, reads the console resource, and drives the
-// fixture over RFB with a ticket from ws_ticket. Tokens are read from files, never argv.
+// fixture over RFB through the live tool. Tokens are read from files, never argv.
 //
 //	devmcp token -out FILE -name NAME          write a token (0600), print NAME:<sha256>
 //	devmcp list  -url URL -token-file FILE      tools/list as JSON
@@ -137,15 +137,11 @@ func main() {
 			fmt.Printf("%s %s %d %s\n", c.URI, c.MIMEType, len(c.Text), b)
 		}
 	case "drive":
-		var t struct{ URL, Ticket string }
-		if err := json.Unmarshal(call("ws_ticket", map[string]any{"handle": *handle}), &t); err != nil || t.Ticket == "" {
-			log.Fatalf("ticket parse: %v", err)
-		}
 		ks := strings.Split(*keys, ",")
 		if *hold > 0 {
 			ks = nil
 		}
-		if err := drive(t.URL+"?ticket="+t.Ticket, ks, *hold); err != nil {
+		if err := drive(call, *handle, ks, *hold); err != nil {
 			log.Fatal(err)
 		}
 	default:

@@ -1,16 +1,14 @@
 import { useEffect, useImperativeHandle, useRef, memo, type Ref } from "react";
 import RFB from "@novnc/novnc";
+import type { LiveSocket } from "@/lib/live";
 
 export type ConnState = "connecting" | "connected" | "disconnected";
 
 interface VncScreenProps {
-  url: string;
-  // epoch: bump to force a clean reconnect (destroy + recreate the RFB
-  // instance). Bumped by useRecording on start (framer attaches from a fresh
-  // handshake) and by manual reconnect. Always pair with a new url (new ticket).
-  epoch: number;
+  /** The desktop's stream. A new one is a clean reconnect; this component closes it. */
+  channel: LiveSocket;
   onState: (s: ConnState) => void;
-  /** Called when the WS closes with a specific code (e.g. 4001 = "replaced"). */
+  /** Called when the stream closes with a specific code (e.g. 4001 = "replaced"). */
   onCloseCode?: (code: number) => void;
   /** Full size, moved by a finger, instead of the whole desktop at once. */
   zoomed?: boolean;
@@ -24,11 +22,11 @@ export interface DesktopKeys {
 }
 const KEYSYM: Record<string, number> = { Enter: 0xff0d, Backspace: 0xff08, Tab: 0xff09 };
 
-// VncScreen owns exactly one noVNC RFB instance per (url, epoch). It is
+// VncScreen owns exactly one noVNC RFB instance per channel. It is
 // MEMOIZED and MUST NOT be re-created by high-frequency parent state (the timer)
 // — a careless re-render/remount tears down the live VNC connection. The parent
-// passes stable props and bumps `epoch` only for an intentional reconnect.
-function VncScreenImpl({ url, epoch, onState, onCloseCode, zoomed = false, keys }: VncScreenProps) {
+// passes stable props and a new channel only for an intentional reconnect.
+function VncScreenImpl({ channel, onState, onCloseCode, zoomed = false, keys }: VncScreenProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const rfbRef = useRef<RFB | null>(null);
   const onStateRef = useRef(onState);
@@ -59,20 +57,7 @@ function VncScreenImpl({ url, epoch, onState, onCloseCode, zoomed = false, keys 
 
     onStateRef.current("connecting");
 
-    // We open the WebSocket ourselves and hand it to noVNC as a raw channel, so we can read the
-    // close code (the recorder closes with 4001 when a second connection replaces this one).
-    // noVNC checks the channel's prototype for send/close/…, so it must be a plain WebSocket —
-    // a subclass fails that check. jsdom has no WebSocket: fall back to the url form there.
-    let lastCloseCode: number | null = null;
-    let channel: WebSocket | string = url;
-    if (typeof window.WebSocket === "function") {
-      const ws = new window.WebSocket(url, ["binary"]);
-      ws.addEventListener("close", (evt) => {
-        lastCloseCode = evt.code;
-      });
-      channel = ws;
-    }
-    const rfb = new RFB(el, channel, { shared: true, wsProtocols: ["binary"] });
+    const rfb = new RFB(el, channel as unknown as WebSocket, { shared: true });
 
     rfbRef.current = rfb;
     fitOrZoom(rfb, zoomedRef.current);
@@ -82,9 +67,7 @@ function VncScreenImpl({ url, epoch, onState, onCloseCode, zoomed = false, keys 
     const onConnect = () => onStateRef.current("connected");
     const onDisconnect = () => {
       onStateRef.current("disconnected");
-      if (lastCloseCode !== null) {
-        onCloseCodeRef.current?.(lastCloseCode);
-      }
+      if (channel.closeCode) onCloseCodeRef.current?.(channel.closeCode);
     };
     rfb.addEventListener("connect", onConnect);
     rfb.addEventListener("disconnect", onDisconnect);
@@ -99,8 +82,8 @@ function VncScreenImpl({ url, epoch, onState, onCloseCode, zoomed = false, keys 
         /* already gone */
       }
     };
-    // url + epoch are the ONLY triggers for a reconnect.
-  }, [url, epoch]);
+    // The channel is the ONLY trigger for a reconnect.
+  }, [channel]);
 
   return <div ref={containerRef} className="size-full" />;
 }

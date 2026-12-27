@@ -25,7 +25,7 @@ For guests, with `CAMOUFOX_DIR` set to an unpacked Camoufox 135 release:
 docker compose up -d --build workspace-1 workspace-2 recorder
 ```
 
-Then add `http://127.0.0.1:18091/mcp` to the agent's MCP servers with its token, and to the chat host with a host token. The chat reaches the live picture at `AOS_DESKTOP_PUBLIC_ORIGIN`, so point that https address at port 18090. It must be an address of its own (another host name or port): the chat refuses an app that connects to the chat's own address.
+Then add `http://127.0.0.1:18091/mcp` to the agent's MCP servers with its token, and to the chat host with a host token. The live picture travels through the chat, so the server needs no address of its own.
 
 ## Stack layout
 

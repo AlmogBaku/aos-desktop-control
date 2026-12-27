@@ -18,19 +18,6 @@ function b(): Bridge {
   return _bridge;
 }
 
-/**
- * Obtain a ws_ticket and build the WebSocket URL with it.
- * Waits for handleReady (the open_desktop tool result) if the handle is not yet
- * available. Ticket is single-use; every (re)connect calls this.
- */
-export async function getWsUrl(): Promise<string> {
-  const bridge = b();
-  const handle = await bridge.handleReady;
-  const { ticket, url } = await bridge.wsTicket(handle);
-  // Ticket goes in the WS query string only (API.md §3).
-  return `${url}?ticket=${encodeURIComponent(ticket)}`;
-}
-
 /** Status shape returned by the status tool (subset surfaced to the UI). */
 export interface RecStatus {
   open: boolean;

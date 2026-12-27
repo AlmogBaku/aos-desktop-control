@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"go.uber.org/zap"
 
 	"github.com/AlmogBaku/aos-desktop/recorder/internal/config"
 	"github.com/AlmogBaku/aos-desktop/recorder/internal/recording"
@@ -40,7 +41,7 @@ func newProxyHarness(t *testing.T) *proxyHarness {
 	fs := recording.NewFrameSource(srv.Addr())
 	t.Cleanup(fs.Close)
 	rec := recording.NewRecorder(cfg, fs, nil)
-	up := Upgrader(func(*http.Request) bool { return true })
+	up := websocket.Upgrader{Subprotocols: []string{"binary"}, CheckOrigin: func(*http.Request) bool { return true }}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/desktop/ws", func(w http.ResponseWriter, r *http.Request) {
@@ -220,7 +221,8 @@ func TestProxyTapDesyncDoesNotBreakRelay(t *testing.T) {
 func TestRelayClosesOnContextCancel(t *testing.T) {
 	srv := rfbtest.New(t, 16, 16, [3]byte{1, 2, 3})
 	t.Cleanup(srv.Close)
-	p := NewProxy(srv.Addr(), recording.NewRecorder(config.Defaults(), nil, nil), nil)
+	p := &Proxy{recorder: recording.NewRecorder(config.Defaults(), nil, nil), log: zap.NewNop().Sugar()}
+	upgrader := websocket.Upgrader{}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	relayReturned := make(chan struct{})
@@ -232,7 +234,7 @@ func TestRelayClosesOnContextCancel(t *testing.T) {
 			t.Errorf("dial workspace: %v", err)
 			return
 		}
-		ws, err := p.upgrader.Upgrade(w, r, nil)
+		ws, err := upgrader.Upgrade(w, r, nil)
 		if err != nil {
 			t.Errorf("upgrade: %v", err)
 			_ = backend.Close()

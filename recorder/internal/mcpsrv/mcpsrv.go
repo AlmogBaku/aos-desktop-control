@@ -1,7 +1,7 @@
 // Package mcpsrv is the recorder's MCP server (M1–M4): streamable HTTP on 127.0.0.1, bearer
 // callers from internal/callers, open_desktop for interviewers, the browser tools for agents
-// (agent.go), four app-only tools that act on a connection by its handle, and the ui://desktop/console resource. Tokens, handles and
-// tickets are never logged.
+// (agent.go), the app-only tools that act on a connection by its handle (live.go carries the picture), and the
+// ui://desktop/console resource. Tokens, handles and streams are never logged.
 package mcpsrv
 
 import (
@@ -9,9 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"regexp"
-	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
@@ -21,8 +19,8 @@ import (
 	"github.com/AlmogBaku/aos-desktop/recorder/internal/browser"
 	"github.com/AlmogBaku/aos-desktop/recorder/internal/callers"
 	"github.com/AlmogBaku/aos-desktop/recorder/internal/conn"
+	"github.com/AlmogBaku/aos-desktop/recorder/internal/live"
 	"github.com/AlmogBaku/aos-desktop/recorder/internal/pool"
-	"github.com/AlmogBaku/aos-desktop/recorder/internal/ticket"
 )
 
 const (
@@ -49,37 +47,14 @@ var (
 type Options struct {
 	Callers  *callers.Set
 	Registry *conn.Registry
-	Tickets  *ticket.Tickets
+	Streams  *live.Set
 	Browsers browser.Set
-	// WSOrigin is the ws(s) form of AOS_DESKTOP_PUBLIC_ORIGIN: the console's only connectDomain.
-	WSOrigin string
 	// Console returns the rendered console HTML.
 	Console func() (string, error)
 	// FreeBytes reports free space on the recordings volume; nil disables the check (tests).
 	FreeBytes func() (uint64, error)
 	Version   string
 	Log       *zap.SugaredLogger
-}
-
-// WSOrigin maps the public origin to its websocket form: https → wss anywhere, http → ws only
-// for loopback / localhost (host request 2).
-func WSOrigin(public string) (string, error) {
-	u, err := url.Parse(public)
-	if err != nil || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" ||
-		strings.ContainsAny(public, " ;\t\r\n") || public != u.Scheme+"://"+u.Host {
-		return "", errors.New("AOS_DESKTOP_PUBLIC_ORIGIN must be an origin (scheme://host[:port])")
-	}
-	switch u.Scheme {
-	case "https":
-		return "wss://" + u.Host, nil
-	case "http":
-		h := u.Hostname()
-		if h == "127.0.0.1" || h == "::1" || h == "localhost" || strings.HasSuffix(h, ".localhost") {
-			return "ws://" + u.Host, nil
-		}
-		return "", errors.New("AOS_DESKTOP_PUBLIC_ORIGIN: http:// only for 127.0.0.1, [::1], localhost or *.localhost")
-	}
-	return "", errors.New("AOS_DESKTOP_PUBLIC_ORIGIN must be http(s)")
 }
 
 // Handler serves POST /mcp. Any request without a known caller token gets the same 404 as an
@@ -152,16 +127,6 @@ type openOut struct {
 type handleIn struct {
 	Handle string `json:"handle" jsonschema:"the handle open_desktop returned"`
 }
-type ticketIn struct {
-	Handle string `json:"handle" jsonschema:"the handle the opening tool returned"`
-	Viewer string `json:"viewer,omitempty" jsonschema:"browser view: the viewer id of an earlier ticket, to keep control over a reconnect"`
-}
-type ticketOut struct {
-	Ticket    string `json:"ticket"`
-	Viewer    string `json:"viewer,omitempty"`
-	URL       string `json:"url"`
-	ExpiresIn int    `json:"expires_in"`
-}
 type sessionOut struct {
 	Session string `json:"session"`
 }
@@ -181,6 +146,7 @@ func newServer(o Options, desktop, agent bool) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "aos-desktop", Version: o.Version}, nil)
 	addConsole(s, o)
 	if desktop {
+		addLive(s, o)
 		addDesktopTools(s, o)
 	}
 	if agent {
@@ -214,31 +180,6 @@ func addDesktopTools(s *mcp.Server, o Options) {
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "desktop opened for " + in.Ref}}},
 			openOut{Handle: c.Handle()}, nil
 	})
-
-	mcp.AddTool(s, appOnly("ws_ticket", "One-time websocket ticket for the desktop (60 s)."),
-		func(_ context.Context, req *mcp.CallToolRequest, in ticketIn) (*mcp.CallToolResult, ticketOut, error) {
-			subject, viewer := "", ""
-			if b := resolveBrowser(o, req, in.Handle); b != nil {
-				if viewer = in.Viewer; !handleRe.MatchString(viewer) {
-					viewer = browser.NewID()
-				}
-				subject = ticket.BrowserSubject(b.ID, viewer)
-			} else {
-				c, err := resolve(o, req, in.Handle)
-				if err != nil {
-					return nil, ticketOut{}, err
-				}
-				subject = c.ID
-			}
-			id, err := o.Tickets.Issue(subject)
-			if errors.Is(err, ticket.ErrTooMany) {
-				return nil, ticketOut{}, errors.New("too many outstanding tickets")
-			}
-			if err != nil {
-				return nil, ticketOut{}, errors.New("ticket unavailable")
-			}
-			return nil, ticketOut{Ticket: id, Viewer: viewer, URL: o.WSOrigin + "/desktop/ws", ExpiresIn: int(ticket.TTL / time.Second)}, nil
-		})
 
 	mcp.AddTool(s, appOnly("record_start", "Start recording the desktop."),
 		func(_ context.Context, req *mcp.CallToolRequest, in handleIn) (*mcp.CallToolResult, sessionOut, error) {
@@ -291,9 +232,7 @@ func addDesktopTools(s *mcp.Server, o Options) {
 }
 
 func addConsole(s *mcp.Server, o Options) {
-	csp := map[string]any{"connectDomains": []string{o.WSOrigin}}
-	s.AddResource(&mcp.Resource{URI: ConsoleURI, Name: "desktop-console", Title: "Desktop", MIMEType: ConsoleMIME,
-		Meta: mcp.Meta{"ui": map[string]any{"csp": csp}}},
+	s.AddResource(&mcp.Resource{URI: ConsoleURI, Name: "desktop-console", Title: "Desktop", MIMEType: ConsoleMIME},
 		func(_ context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
 			if req.Params.URI != ConsoleURI {
 				return nil, mcp.ResourceNotFoundError(req.Params.URI)
@@ -307,7 +246,7 @@ func addConsole(s *mcp.Server, o Options) {
 				return nil, fmt.Errorf("console exceeds %d bytes", MaxConsoleBytes)
 			}
 			return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{URI: ConsoleURI, MIMEType: ConsoleMIME,
-				Text: html, Meta: mcp.Meta{"ui": map[string]any{"csp": csp}}}}}, nil
+				Text: html}}}, nil
 		})
 }
 
@@ -320,7 +259,7 @@ func resolveBrowser(o Options, req *mcp.CallToolRequest, h string) *browser.Brow
 }
 
 // resolve maps a handle to its connection. The app-only tools are the guest's controls (Record,
-// Stop, the viewing ticket), so only a host may call them; an interviewer is refused even for its
+// Stop, the live picture), so only a host may call them; an interviewer is refused even for its
 // own handle. A host reaches any handle (aos-ui scopes it to the Session whose tool result carried
 // it). Every refusal is the same error, so a caller cannot tell "not yours" from "none".
 func resolve(o Options, req *mcp.CallToolRequest, h string) (*conn.Connection, error) {

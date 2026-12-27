@@ -4,8 +4,8 @@ import { Button } from "@/components/ui/button";
 import { Frame, type Tone } from "./Frame";
 import { TouchKeys } from "./TouchKeys";
 import { VncScreen, type ConnState, type DesktopKeys } from "./VncScreen";
-import { getWsUrl } from "@/lib/api";
 import { useBridge } from "@/lib/bridge";
+import { openLive, type LiveSocket } from "@/lib/live";
 import { getRetentionDays } from "@/lib/deploymentFlags";
 import { useHost, type Strings } from "@/lib/strings";
 import { formatElapsed, useElapsed, useRecording } from "@/lib/useRecording";
@@ -21,7 +21,7 @@ export function DesktopScreen() {
   const { t } = useHost();
   const { rec, reconnectEpoch, start, stop } = useRecording();
   const [conn, setConn] = useState<ConnState>("connecting");
-  const [wsUrl, setWsUrl] = useState<string | null>(null);
+  const [channel, setChannel] = useState<LiveSocket | null>(null);
   const [refused, setRefused] = useState<"" | "full" | "failed" | "moved">("");
   const [retry, setRetry] = useState(0);
   const [consent, setConsent] = useState(false);
@@ -31,19 +31,19 @@ export function DesktopScreen() {
   const keys = useRef<DesktopKeys>(null);
   const epoch = reconnectEpoch + retry;
 
-  // A new ticket for every connection.
+  // A new stream for every connection.
   useEffect(() => {
     let over = false;
-    setWsUrl(null);
+    setChannel(null);
     setRefused("");
-    getWsUrl().then(
-      (url) => !over && setWsUrl(url),
+    openLive(bridge).then(
+      (c) => (over ? c.close() : setChannel(c)),
       (e: Error) => !over && setRefused(/no desktop free|pool/i.test(e.message) ? "full" : "failed"),
     );
     return () => {
       over = true;
     };
-  }, [epoch]);
+  }, [bridge, epoch]);
 
   // A dropped connection comes back by itself; one that another tab took does not.
   const onCloseCode = useCallback((code: number) => {
@@ -157,7 +157,7 @@ export function DesktopScreen() {
       touching={zoomed}
       panel={consent && live ? <Consent t={t} busy={busy} onStart={begin} onCancel={() => setConsent(false)} /> : undefined}
     >
-      {wsUrl && <VncScreen url={wsUrl} epoch={epoch} onState={setConn} onCloseCode={onCloseCode} zoomed={zoomed} keys={keys} />}
+      {channel && <VncScreen channel={channel} onState={setConn} onCloseCode={onCloseCode} zoomed={zoomed} keys={keys} />}
     </Frame>
   );
 }

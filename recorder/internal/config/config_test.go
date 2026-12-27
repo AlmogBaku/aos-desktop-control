@@ -102,12 +102,11 @@ func TestMCPSettingsFromEnv(t *testing.T) {
 	t.Setenv("AOS_DESKTOP_MCP_PORT", "18191")
 	t.Setenv("AOS_DESKTOP_MCP_CLIENTS", "int-a:"+strings.Repeat("a", 64))
 	t.Setenv("AOS_DESKTOP_MCP_HOSTS", "aos-ui:"+strings.Repeat("b", 64))
-	t.Setenv("AOS_DESKTOP_PUBLIC_ORIGIN", "https://desktop.example")
 	cfg, err := Load(newViper(t))
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if cfg.MCPPort != 18191 || cfg.MCPAddr() != "127.0.0.1:18191" || cfg.PublicOrigin != "https://desktop.example" ||
+	if cfg.MCPPort != 18191 || cfg.MCPAddr() != "127.0.0.1:18191" ||
 		!strings.HasPrefix(cfg.MCPClients, "int-a:") || !strings.HasPrefix(cfg.MCPHosts, "aos-ui:") {
 		t.Errorf("cfg = %+v", cfg)
 	}

@@ -125,8 +125,8 @@ services:
     networks: [br2net]
 
   # Recorder service: dials workspace sockets via the shared named volumes,
-  # proxies VNC, and writes recordings. Runs on the host network with two loopback
-  # listeners: public (18090: ws + healthz, behind the ingress) and MCP (18091, never exposed).
+  # carries the live views inside MCP tool calls, and writes recordings. Runs on the host network with
+  # two loopback listeners: health (18090) and MCP (18091). Neither is ever exposed.
   #
   # group_add: ["10010"] joins the aos-desktop gid so the recorder can connect to
   # workspace.sock (SO_PEERCRED uid check is the authoritative authorization gate).
@@ -157,7 +157,6 @@ services:
       AOS_DESKTOP_MCP_HOSTS: "${AOS_DESKTOP_MCP_HOSTS:-}"
       AOS_DESKTOP_MCP_AGENTS: "${AOS_DESKTOP_MCP_AGENTS:-}"
       AOS_DESKTOP_BROWSERS: "${AOS_DESKTOP_BROWSERS:-}"
-      AOS_DESKTOP_PUBLIC_ORIGIN: "${AOS_DESKTOP_PUBLIC_ORIGIN}"
       AOS_DESKTOP_WORKSPACES: "/var/lib/aos-desktop/ws/1,/var/lib/aos-desktop/ws/2"
       AOS_DESKTOP_RECORDINGS_DIR: "/var/lib/aos-desktop/recordings"
       AOS_DESKTOP_CONSOLE_DIR: "/console"

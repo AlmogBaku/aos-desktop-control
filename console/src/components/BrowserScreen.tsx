@@ -5,6 +5,7 @@ import { Frame, type Tone } from "./Frame";
 import { TouchKeys } from "./TouchKeys";
 import type { ConnState } from "./VncScreen";
 import { useBridge } from "@/lib/bridge";
+import { openLive, type LiveSocket } from "@/lib/live";
 import { useHost } from "@/lib/strings";
 import { usePicture } from "@/lib/usePicture";
 
@@ -31,7 +32,7 @@ export function BrowserScreen() {
   const { t, fullscreen, canFullscreen } = useHost();
   const canvas = useRef<HTMLCanvasElement>(null);
   const handBackButton = useRef<HTMLButtonElement>(null);
-  const ws = useRef<WebSocket | null>(null);
+  const ws = useRef<LiveSocket | null>(null);
   const [conn, setConn] = useState<ConnState>("connecting");
   const [control, setControl] = useState<Control>({ you: false, human: false, reason: "" });
   const [page, setPage] = useState<PageState | null>(null);
@@ -54,18 +55,16 @@ export function BrowserScreen() {
     };
     setConn("connecting");
     (async () => {
-      const handle = await bridge.handleReady;
-      const t = await bridge.wsTicket(handle, viewer.current);
-      if (over) return;
-      viewer.current = t.viewer;
-      const socket = new WebSocket(`${t.url}?ticket=${encodeURIComponent(t.ticket)}`);
+      const socket = await openLive(bridge, viewer.current);
+      if (over) return socket.close();
+      viewer.current = socket.viewer;
       ws.current = socket;
-      socket.onopen = () => setConn("connected");
+      setConn("connected");
       socket.onclose = again;
-      socket.onmessage = async (e: MessageEvent) => {
+      socket.onmessage = async (e) => {
         if (typeof e.data !== "string") {
           // createImageBitmap needs no blob: or data: source, which the chat's sandbox may refuse.
-          const image = await createImageBitmap(e.data as Blob);
+          const image = await createImageBitmap(new Blob([e.data]));
           const el = canvas.current;
           if (el) {
             if (el.width !== image.width || el.height !== image.height) {
@@ -96,7 +95,7 @@ export function BrowserScreen() {
   }, [bridge, attempt]);
 
   const send = useCallback((msg: object) => {
-    if (ws.current?.readyState === WebSocket.OPEN) ws.current.send(JSON.stringify(msg));
+    ws.current?.send(JSON.stringify(msg));
   }, []);
 
   // A phone cannot show a whole page in a legible size: it gets the full screen and starts zoomed in.

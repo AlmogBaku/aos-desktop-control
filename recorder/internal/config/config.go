@@ -13,10 +13,9 @@ import (
 // Config is the aos-recorder runtime configuration. All fields are populated
 // from AOS_DESKTOP_* environment variables (API.md §8).
 type Config struct {
-	// Port is the public listener's bind port (127.0.0.1:<Port>, behind the ingress): only
-	// /desktop/ws and /desktop/healthz.
+	// Port is the health listener's bind port (127.0.0.1:<Port>): only /desktop/healthz.
 	Port int `mapstructure:"port"`
-	// MCPPort is the MCP listener's bind port (127.0.0.1:<MCPPort>/mcp); never exposed by ingress.
+	// MCPPort is the MCP listener's bind port (127.0.0.1:<MCPPort>/mcp).
 	MCPPort int `mapstructure:"mcp_port"`
 	// MCPClients / MCPHosts are "<name>:<sha256(token)>,…" (M1): interviewer profiles (name =
 	// agentId) and MCP Apps hosts. Only hashes live here.
@@ -26,10 +25,6 @@ type Config struct {
 	// that holds its browser.sock: "<agent>=<dir>,…".
 	MCPAgents string `mapstructure:"mcp_agents"`
 	Browsers  string `mapstructure:"browsers"`
-	// PublicOrigin is the ingress origin (https://desktop.<guest-host>); its ws form is the
-	// console's only connectDomain (M4). http:// only for loopback/localhost.
-	PublicOrigin string `mapstructure:"public_origin"`
-
 	// WorkspaceAddr is the workspace's RFB endpoint. When it starts with "/"
 	// it is treated as a Unix socket path (e.g. /run/aos/rfb.sock); otherwise
 	// it is a TCP host:port.
@@ -83,7 +78,6 @@ var envBindings = map[string]string{
 	"mcp_hosts":       "AOS_DESKTOP_MCP_HOSTS",
 	"mcp_agents":      "AOS_DESKTOP_MCP_AGENTS",
 	"browsers":        "AOS_DESKTOP_BROWSERS",
-	"public_origin":   "AOS_DESKTOP_PUBLIC_ORIGIN",
 	"pool_size":       "AOS_DESKTOP_POOL_SIZE",
 	"idle_minutes":    "AOS_DESKTOP_IDLE_MINUTES",
 	"retention_days":  "AOS_DESKTOP_RETENTION_DAYS",

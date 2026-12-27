@@ -26,12 +26,13 @@ import { createContext, useContext } from "react";
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
-export interface WsTicketResult {
-  ticket: string;
-  url: string;
-  expires_in: number;
-  /** Browser view only: who this viewer is; sent again on a reconnect to keep control. */
+/** An answer of the `live` tool; see live.ts. */
+export interface LiveReply {
+  conn?: string;
   viewer?: string;
+  seq?: number;
+  messages?: string[];
+  closed?: number;
 }
 
 export interface StatusResult {
@@ -48,7 +49,7 @@ export interface Bridge {
   readonly handleReady: Promise<string>;
   /** Resolves with which view the tool result asks for: a guest desktop or an agent's browser. */
   readonly viewReady: Promise<ViewKind>;
-  wsTicket(handle: string, viewer?: string): Promise<WsTicketResult>;
+  live(args: Record<string, unknown>): Promise<LiveReply>;
   recordStart(handle: string): Promise<{ session: string }>;
   recordStop(handle: string): Promise<{ session: string }>;
   status(handle: string): Promise<StatusResult>;
@@ -154,10 +155,10 @@ export function createBridge(): Bridge {
   return {
     handleReady,
     viewReady,
-    wsTicket: (handle, viewer) =>
+    live: (args) =>
       app
-        .callServerTool({ name: "ws_ticket", arguments: viewer ? { handle, viewer } : { handle } })
-        .then((r) => parseResult<WsTicketResult>(r as Parameters<typeof parseResult>[0], "ws_ticket")),
+        .callServerTool({ name: "live", arguments: args })
+        .then((r) => parseResult<LiveReply>(r as Parameters<typeof parseResult>[0], "live")),
     recordStart: (handle) =>
       app
         .callServerTool({ name: "record_start", arguments: { handle } })
@@ -205,17 +206,17 @@ export interface MockBridge extends Bridge {
   displayModeRequests: string[];
 }
 
-type ToolName = "ws_ticket" | "record_start" | "record_stop" | "status";
+type ToolName = "live" | "record_start" | "record_stop" | "status";
 
 type ToolResponseMap = {
-  ws_ticket?: () => Promise<WsTicketResult> | WsTicketResult;
+  live?: (args: Record<string, unknown>) => Promise<LiveReply> | LiveReply;
   record_start?: () => Promise<{ session: string }> | { session: string };
   record_stop?: () => Promise<{ session: string }> | { session: string };
   status?: () => Promise<StatusResult> | StatusResult;
 };
 
 const DEFAULT_RESPONSES: Required<ToolResponseMap> = {
-  ws_ticket: () => ({ ticket: "fake-ticket-00", url: "ws://localhost:18090/desktop/ws", expires_in: 60 }),
+  live: (args) => (args["conn"] ? new Promise(() => {}) : { conn: "c" }), // open, then nothing to show
   record_start: () => ({ session: "session-20260101-120000" }),
   record_stop: () => ({ session: "session-20260101-120000" }),
   status: () => ({ ref: "s-aaaaaaaa", open: false }),
@@ -240,17 +241,17 @@ export function createFakeBridge(overrides?: ToolResponseMap): MockBridge {
 
   const responses: Required<ToolResponseMap> = { ...DEFAULT_RESPONSES, ...overrides };
 
-  async function callTool<N extends ToolName>(name: N, handle: string) {
+  async function callTool<N extends ToolName>(name: N, handle: string, args?: Record<string, unknown>) {
     toolCalls.push({ name, handle });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const result = await (responses[name] as () => any)();
+    const result = await (responses[name] as (args?: object) => any)(args);
     return result;
   }
 
   return {
     handleReady,
     viewReady,
-    wsTicket: (handle) => callTool("ws_ticket", handle) as Promise<WsTicketResult>,
+    live: (args) => callTool("live", args["handle"] as string, args) as Promise<LiveReply>,
     recordStart: (handle) => callTool("record_start", handle) as Promise<{ session: string }>,
     recordStop: (handle) => callTool("record_stop", handle) as Promise<{ session: string }>,
     status: (handle) => callTool("status", handle) as Promise<StatusResult>,

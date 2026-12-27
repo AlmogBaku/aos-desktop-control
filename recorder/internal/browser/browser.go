@@ -21,16 +21,16 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/AlmogBaku/aos-desktop/recorder/internal/live"
 )
 
 // ErrHuman is the one answer an agent gets while a person holds control.
 var ErrHuman = errors.New("a person has control of the browser: end your turn now, they will send a message when they hand it back")
 
 const (
-	actTimeout   = 60 * time.Second
-	writeTimeout = 15 * time.Second
-	maxReply     = 16 << 20
-	maxInput     = 64 << 10
+	actTimeout = 60 * time.Second
+	maxReply   = 16 << 20
 )
 
 type Browser struct {
@@ -48,14 +48,13 @@ type Browser struct {
 
 type watcher struct {
 	viewer string
-	ws     *websocket.Conn
-	mu     sync.Mutex // gorilla allows one writer at a time
+	ws     live.Stream
+	mu     sync.Mutex // one writer at a time
 }
 
 func (w *watcher) write(kind int, b []byte) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	_ = w.ws.SetWriteDeadline(time.Now().Add(writeTimeout))
 	return w.ws.WriteMessage(kind, b)
 }
 
@@ -217,7 +216,7 @@ func (b *Browser) tellAll(except *watcher) {
 
 // Relay serves one viewer until either side closes. Losing the connection does not give control back:
 // the same viewer keeps it when it reconnects.
-func (b *Browser) Relay(ctx context.Context, ws *websocket.Conn, viewer string) {
+func (b *Browser) Relay(ctx context.Context, ws live.Stream, viewer string) {
 	defer func() { _ = ws.Close() }()
 	up, res, err := b.dialer.DialContext(ctx, "ws://browser/view", nil)
 	if res != nil && res.Body != nil {
@@ -227,7 +226,6 @@ func (b *Browser) Relay(ctx context.Context, ws *websocket.Conn, viewer string) 
 		return
 	}
 	defer func() { _ = up.Close() }()
-	ws.SetReadLimit(maxInput)
 
 	w := &watcher{viewer: viewer, ws: ws}
 	b.mu.Lock()

@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/binary"
+	"encoding/json"
 	"fmt"
 	"io"
 	"time"
@@ -10,19 +12,13 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-// drive is the dev round trip's RFB client: WS (with a ticket from ws_ticket) → RFB 3.8 handshake
-// (security None) → key events that focus the fixture form, type into it and activate the Save
-// button. The recorder's tap sees these bytes on the wire exactly as a human's noVNC session would
-// produce them. No Origin header: the MCP App's sandbox sends none either.
-func drive(wsURL string, keys []string, hold time.Duration) error {
-	d := websocket.Dialer{Subprotocols: []string{"binary"}, HandshakeTimeout: 10 * time.Second}
-	ws, hresp, err := d.Dial(wsURL, nil)
+// drive is the dev round trip's RFB client over the live tool: RFB 3.8 handshake (security None) →
+// key events that focus the fixture form, type into it and activate the Save button. The recorder's
+// tap sees these bytes exactly as a human's noVNC session would produce them.
+func drive(call caller, handle string, keys []string, hold time.Duration) error {
+	ws, err := open(call, handle)
 	if err != nil {
-		code := 0
-		if hresp != nil {
-			code = hresp.StatusCode
-		}
-		return fmt.Errorf("ws dial (%d): %w", code, err)
+		return err
 	}
 	defer ws.Close()
 	rd := &wsReader{ws: ws}
@@ -133,8 +129,65 @@ func drive(wsURL string, keys []string, hold time.Duration) error {
 	return nil
 }
 
+type caller func(tool string, args map[string]any) json.RawMessage
+
+// stream speaks the live tool as the console does.
+type stream struct {
+	call         caller
+	handle, conn string
+	got, n       uint64
+	in           [][]byte
+}
+
+func open(call caller, handle string) (*stream, error) {
+	s := &stream{call: call, handle: handle}
+	var out struct{ Conn string }
+	if err := json.Unmarshal(call("live", map[string]any{"handle": handle}), &out); err != nil || out.Conn == "" {
+		return nil, fmt.Errorf("live: no stream: %v", err)
+	}
+	s.conn = out.Conn
+	return s, nil
+}
+
+func (s *stream) WriteMessage(_ int, b []byte) error {
+	s.n++
+	s.call("live", map[string]any{"handle": s.handle, "conn": s.conn, "n": s.n, "send": []string{"b" + base64.StdEncoding.EncodeToString(b)}})
+	return nil
+}
+
+func (s *stream) ReadMessage() (int, []byte, error) {
+	for len(s.in) == 0 {
+		var out struct {
+			Seq      uint64
+			Messages []string
+			Closed   int
+		}
+		if err := json.Unmarshal(s.call("live", map[string]any{"handle": s.handle, "conn": s.conn, "got": s.got}), &out); err != nil {
+			return 0, nil, err
+		}
+		s.got = out.Seq
+		for _, m := range out.Messages {
+			b, err := base64.StdEncoding.DecodeString(m[1:])
+			if err != nil {
+				return 0, nil, err
+			}
+			s.in = append(s.in, b)
+		}
+		if out.Closed != 0 && len(s.in) == 0 {
+			return 0, nil, fmt.Errorf("closed (%d)", out.Closed)
+		}
+	}
+	b := s.in[0]
+	s.in = s.in[1:]
+	return websocket.BinaryMessage, b, nil
+}
+
+func (s *stream) Close() {
+	s.call("live", map[string]any{"handle": s.handle, "conn": s.conn, "close": true})
+}
+
 type wsReader struct {
-	ws  *websocket.Conn
+	ws  *stream
 	buf []byte
 }
 

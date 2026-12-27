@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Dev round trip (R1 gate, API.md): bring up fixture + workspaces + recorder with per-run MCP tokens,
 # open a desktop over MCP, record a keyboard-driven interaction with the SYNTHETIC fixture page over a
-# real RFB-over-WS session (ticket from ws_ticket, no Origin), stop, and print what landed on disk.
+# real RFB session through the live tool, stop, and print what landed on disk.
 # Never points at anything but the fixture. Tokens live in a 0700 temp dir; only hashes reach the env.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -10,7 +10,6 @@ BASE=http://127.0.0.1:18090; MCP=http://127.0.0.1:18091/mcp
 (cd recorder && go build -o "$DEV" ./cmd/devmcp)
 export AOS_DESKTOP_MCP_CLIENTS="$("$DEV" token -out "$TK/a" -name rt-interviewer-a),$("$DEV" token -out "$TK/b" -name rt-interviewer-b),$("$DEV" token -out "$TK/c" -name rt-interviewer-c)"
 export AOS_DESKTOP_MCP_HOSTS="$("$DEV" token -out "$TK/host" -name rt-host)"
-export AOS_DESKTOP_PUBLIC_ORIGIN="$BASE"
 RP=$(mktemp -d /tmp/aos-devrec.XXXXXX); REC="$RP/rec"; mkdir "$REC"; export AOS_DESKTOP_RECORDINGS_HOST_DIR="$REC"  # per-run host dir, owned as in prod
 docker run --rm -v "$REC":/r busybox sh -c 'chown 10001:10010 /r && chmod 2750 /r'
 trap 'rm -rf "$TK"; docker run --rm -v "$REC":/r busybox sh -c "rm -rf /r/*"; rm -rf "$RP"' EXIT
@@ -21,16 +20,16 @@ echo "== workspace: listeners, processes, extension"
 docker compose exec -T workspace-1 sh -c 'ss -ltn | tail -n +2; ps -o user,pid,cmd ax | grep -E "Xvnc|openbox|camoufox|supervisor" | grep -v grep | cut -c1-110; sleep 8; grep -o "\"id\":\"recorder@aos-desktop.local\"[^}]*\"active\":[a-z]*" /home/browser/profile/extensions.json | head -1; grep -o "recorder@aos-desktop.local[^}]*signedState\":[0-9]*" /home/browser/profile/extensions.json | grep -o "signedState\":[0-9]*" | head -1'
 dm() { local who=$1; shift; "$DEV" "$1" -url "$MCP" -token-file "$TK/$who" "${@:2}"; }
 json() { sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p"; }
-echo "== MCP auth: no token / wrong token → 404 like an unknown path; the public listener serves no MCP"
+echo "== MCP auth: no token / wrong token → 404 like an unknown path; the health listener serves no MCP"
 for h in "" "Authorization: Bearer wrong"; do curl -s -o /dev/null -w "%{http_code} " -X POST ${h:+-H "$h"} -H 'Content-Type: application/json' -d '{}' "$MCP"; done
-curl -s -o /dev/null -w "%{http_code} (public /mcp)\n" -X POST "$BASE/mcp"
+curl -s -o /dev/null -w "%{http_code} (health listener /mcp)\n" -X POST "$BASE/mcp"
 echo "== tools/list (open_desktop model-visible, the rest app-only)"; dm host list | tr ',' '\n' | grep -o '"name":"[a-z_]*"\|"visibility":\[[^]]*\]' | paste - -
 echo "== console resource"; dm host read
 echo "== open_desktop (interviewer A, ref A) twice → same handle; host token refused"
 HA=$(dm a call open_desktop '{"ref":"s-aaaa2222"}' | json handle)
 [ "$(dm a call open_desktop '{"ref":"s-aaaa2222"}' | json handle)" = "$HA" ] && echo "same handle" || { echo "HANDLE CHANGED"; exit 1; }
 dm host call open_desktop '{"ref":"s-aaaa2222"}' && { echo "HOST OPENED A DESKTOP"; exit 1; } || echo "host open_desktop refused"
-echo "== lease: hold a WS so Camoufox starts and its shim connects (guest sees the desktop first)"
+echo "== lease: hold a live stream so Camoufox starts and its shim connects (guest sees the desktop first)"
 dm host drive -handle "$HA" -hold 14s
 for i in $(seq 1 60); do docker compose exec -T workspace-1 pgrep -f /opt/aos/shim >/dev/null 2>&1 && { echo "shim up after ${i}s"; break; }; sleep 1; done
 echo "== record_start"; dm host call record_start "{\"handle\":\"$HA\"}"
@@ -48,9 +47,10 @@ dm c call open_desktop '{"ref":"s-dddd5555"}' && { echo "POOL NOT FULL"; exit 1;
 HB2=$(dm b call open_desktop '{"ref":"s-cccc4444"}' | json handle); [ -n "$HB2" ] && [ "$HB2" != "$HB" ] && echo "B moved to a new ref (own lease freed)"
 dm host call status "{\"handle\":\"$HA\"}" >/dev/null && echo "A's lease intact" || { echo "A's LEASE TAKEN"; exit 1; }
 dm b call status "{\"handle\":\"$HA\"}" && { echo "B USED A's HANDLE"; exit 1; } || echo "B refused A's handle"
-echo "-- a ticket replayed twice → second WS refused"
-T=$(dm host call ws_ticket "{\"handle\":\"$HA\"}" | json ticket)
-for n in 1 2; do curl -s -o /dev/null --max-time 3 -w "ws attempt $n: %{http_code} (101 = accepted, 4xx = refused)\n" -H "Connection: Upgrade" -H "Upgrade: websocket" -H "Sec-WebSocket-Version: 13" -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" "$BASE/desktop/ws?ticket=$T" || true; done
+echo "-- a live stream opens only with its own handle, and never for an interviewer"
+C=$(dm host call live "{\"handle\":\"$HA\"}" | json conn); [ -n "$C" ] || { echo "NO STREAM"; exit 1; }
+dm host call live "{\"handle\":\"$HB2\",\"conn\":\"$C\"}" | grep -q '"closed":1006' && echo "B's handle does not reach A's stream" || { echo "STREAM CROSSED"; exit 1; }
+dm a call live "{\"handle\":\"$HA\"}" && { echo "INTERVIEWER GOT THE LIVE VIEW"; exit 1; } || echo "interviewer refused"
 echo "== egress (D7/D9): from the workspace, the gateway and the metadata address are unreachable (REJECT → errno 113, or timeout), the fixture answers; DOCKER-USER carries the aos-desktop rules"
 sudo -n iptables -S AOS-DESKTOP-FWD; sudo -n iptables -S AOS-DESKTOP-IN; [ "$({ sudo -n iptables -S DOCKER-USER; sudo -n iptables -S INPUT; } | grep -c "j AOS-DESKTOP")" = 2 ] && echo "two jumps (INPUT, DOCKER-USER)" || { echo "JUMPS MISSING"; exit 1; }
 { sudo -n iptables -S AOS-DESKTOP-FWD; sudo -n iptables -S AOS-DESKTOP-IN; } | grep -q DROP && { echo "STALE DROP RULES"; exit 1; }
