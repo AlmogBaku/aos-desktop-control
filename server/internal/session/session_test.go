@@ -76,6 +76,54 @@ func TestOneLimitForEveryone(t *testing.T) {
 	}
 }
 
+func TestOneAgentCannotTakeEveryPlace(t *testing.T) {
+	m := manager(t, &machinetest.Backend{}, t.TempDir(), 10)
+	mine := make([]*Session, maxPerAgent+2)
+	for i := range mine {
+		mine[i], _ = m.Create("a", "")
+	}
+	errs := make(chan error)
+	for _, s := range mine { // an agent sends its calls together
+		go func() { _, err := s.Open(ctx, ""); errs <- err }()
+	}
+	refused := 0
+	for range mine {
+		if err := <-errs; errors.Is(err, ErrOwnFull) {
+			refused++
+		} else if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if refused != 2 {
+		t.Fatalf("%d refused, want 2", refused)
+	}
+	open(t, m, "b", "", "") // another agent still gets one
+
+	var shut, running *Session
+	for _, s := range mine {
+		if s.Status().Mode == "" {
+			shut = s
+		} else {
+			running = s
+		}
+	}
+	if err := running.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := shut.Open(ctx, ""); err != nil {
+		t.Fatalf("after one was closed: %v", err)
+	}
+	if err := running.Watch(ctx); err != nil {
+		t.Fatalf("a person is held back by the agent's limit: %v", err)
+	}
+	if err := running.Take(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := running.Close(ctx); !errors.Is(err, ErrHuman) {
+		t.Fatalf("closed under a person: %v", err)
+	}
+}
+
 func TestNameOutlivesContainerAndServer(t *testing.T) {
 	b, dir := &machinetest.Backend{}, t.TempDir()
 	s := open(t, manager(t, b, dir, 2), "a", "", "https://one.test/page")

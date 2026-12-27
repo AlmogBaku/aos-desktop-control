@@ -58,6 +58,8 @@ O=$(name "$(call b browser_open "{\"url\":\"$site/secure\",\"logins\":\"demo\"}"
 ok "another agent's logins of the same name: not logged in" 'login page' "$(call b browser_read "{\"name\":\"$O\"}")"
 
 echo "== who may do what"
+ok "an agent closes its browser" "Closed" "$(call b browser_close "{\"name\":\"$O\"}")"
+ok "its name opens it again" "$O" "$(call b browser_open "{\"name\":\"$O\"}")"
 ok "one more than the limit" 'in use' "$(call a browser_open '{}')"
 ok "another agent's browser" 'unknown name' "$(call b browser_read "{\"name\":\"$A\"}")"
 ok "a name that does not exist" 'unknown name' "$(call a browser_read '{"name":"m-00000000"}')"

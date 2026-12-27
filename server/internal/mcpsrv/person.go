@@ -133,7 +133,7 @@ func addPersonTools(s *mcp.Server, o Options) {
 
 	personTool(s, o, "view_open", "The address of the live view.", byHandle,
 		func(ctx context.Context, sess *session.Session, _ handleIn) (addressOut, error) {
-			if _, err := sess.Open(ctx, machine.Screen); err != nil {
+			if err := sess.Watch(ctx); err != nil {
 				return addressOut{}, err
 			}
 			return addressOut{URL: o.Views.Open(sess), Status: status(o, sess)}, nil

@@ -39,11 +39,12 @@ type Manager struct {
 	mu       sync.Mutex
 	sessions map[string]*Session // by name
 	running  int
+	agents   map[string]int // running, by the agent that owns them; guests' desktops are not in it
 }
 
 // New reads the names of earlier sessions and ends the containers an earlier run left.
 func New(ctx context.Context, o Options) (*Manager, error) {
-	m := &Manager{Options: o, logins: loginStore{dir: filepath.Join(o.Dir, "logins")}, sessions: map[string]*Session{}}
+	m := &Manager{Options: o, logins: loginStore{dir: filepath.Join(o.Dir, "logins")}, sessions: map[string]*Session{}, agents: map[string]int{}}
 	ids, err := o.Backend.List(ctx)
 	if err != nil {
 		return nil, err
@@ -147,19 +148,32 @@ func (m *Manager) List(owner string) []Status {
 	return out
 }
 
-func (m *Manager) reserve() error {
+// maxPerAgent keeps one chat from taking every place.
+const maxPerAgent = 4
+
+func (m *Manager) reserve(s *Session, person bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	agent := s.saved.Ref == ""
+	if agent && !person && m.agents[s.saved.Owner] >= maxPerAgent {
+		return ErrOwnFull
+	}
 	if m.running >= m.Max {
 		return ErrFull
 	}
 	m.running++
+	if agent {
+		m.agents[s.saved.Owner]++
+	}
 	return nil
 }
 
-func (m *Manager) release() {
+func (m *Manager) release(s *Session) {
 	m.mu.Lock()
 	m.running--
+	if s.saved.Ref == "" {
+		m.agents[s.saved.Owner]--
+	}
 	m.mu.Unlock()
 }
 

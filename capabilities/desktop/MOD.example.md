@@ -1,6 +1,6 @@
 ---
 capability: desktop
-onboarded_version: 0.3.0
+onboarded_version: 0.3.1
 answers:
   server_url: "http://127.0.0.1:18091/mcp"
 ---

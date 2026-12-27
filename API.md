@@ -34,6 +34,7 @@ When the chat has a key of its own, never give it to the agent: with it, the age
 | `browser_click` `browser_type` `browser_key` `browser_select` `browser_scroll` `browser_tabs` `browser_screenshot` | use the page |
 | `browser_show` | gives the browser a screen and shows it in the chat |
 | `ask_human` | the same, and tells the person what they must do |
+| `browser_close` | closes a browser now; its name opens it again |
 | `go_headless` | closes the screen and goes on without one |
 | `desktop_look` `desktop_act` | a picture of the whole screen, and the mouse and keyboard on it |
 | `desktop_list` | the caller's browsers |
@@ -42,7 +43,7 @@ When the chat has a key of its own, never give it to the agent: with it, the age
 
 `browser_show` and `ask_human` take `teach`: the person wants to show how something is done. Then their view offers to record, and the browser has its tabs and address bar. Without it they see only the page; the bar comes when the mouse touches the top.
 
-**Browsers and names.** Each browser is one container. It starts on the first call and is deleted when nobody has used it for `AOS_DESKTOP_IDLE_TIMEOUT`; a call, or a person who watches, is use. Its name works for `AOS_DESKTOP_RESUME_TTL` after the last use: a new container opens at the last address, and the answer says that typed text is lost. A name works only for the agent that opened it. Above `AOS_DESKTOP_MAX_MACHINES` open browsers, opening is refused.
+**Browsers and names.** Each browser is one container. It starts on the first call and is deleted when nobody has used it for `AOS_DESKTOP_IDLE_TIMEOUT`; a call, or a person who watches, is use. Its name works for `AOS_DESKTOP_RESUME_TTL` after the last use: a new container opens at the last address, and the answer says that typed text is lost. A name works only for the agent that opened it. One agent has at most 4 open, and everybody together `AOS_DESKTOP_MAX_MACHINES`; above that, opening is refused. A person who opens the view is held back only by the second.
 
 **Screens.** A browser without a screen moves to a new container to get one, and back. Its page is loaded again there, with the same logins and the same browser identity. Typed text and downloaded files are lost.
 

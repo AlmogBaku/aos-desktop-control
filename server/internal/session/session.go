@@ -6,6 +6,7 @@ package session
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -21,6 +22,7 @@ var (
 	// ErrUnknown is also the answer for another agent's session.
 	ErrUnknown  = errors.New("unknown name: desktop_list shows yours, and browser_open without a name opens a new one")
 	ErrFull     = errors.New("every browser is in use: try again in a few minutes")
+	ErrOwnFull  = fmt.Errorf("you have %d browsers open, the most for one agent: give the name of one you no longer need to open the next page in it, or close it with browser_close; desktop_list shows them", maxPerAgent)
 	ErrNoScreen = errors.New("no screen is open: this browser runs without one, and browser_show opens it on a screen")
 	ErrClosed   = errors.New("the browser is closed")
 	errStopped  = errors.New("the browser stopped by itself: call again to open it at the last address")
@@ -146,11 +148,36 @@ func (s *Session) Open(ctx context.Context, mode machine.Mode) (restarted bool, 
 	}
 	defer unlock()
 	// Whoever hangs up does not leave a container half started.
-	return s.run(context.WithoutCancel(ctx), mode)
+	return s.run(context.WithoutCancel(ctx), mode, false)
+}
+
+// Watch opens the screen for a person, who is not held back by the agent's own limit.
+func (s *Session) Watch(ctx context.Context) error {
+	unlock, err := s.lock(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	_, err = s.run(context.WithoutCancel(ctx), machine.Screen, true)
+	return err
+}
+
+// Close ends the agent's browser now; its name opens it again at the same page.
+func (s *Session) Close(ctx context.Context) error {
+	unlock, err := s.lock(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if s.Wanted() {
+		return ErrHuman
+	}
+	s.close(context.WithoutCancel(ctx))
+	return nil
 }
 
 // run is called with the gate held.
-func (s *Session) run(ctx context.Context, mode machine.Mode) (restarted bool, err error) {
+func (s *Session) run(ctx context.Context, mode machine.Mode, person bool) (restarted bool, err error) {
 	s.Touch()
 	s.mu.Lock()
 	old, oldMode, lost := s.m, s.mode, s.saved.URL != ""
@@ -165,7 +192,7 @@ func (s *Session) run(ctx context.Context, mode machine.Mode) (restarted bool, e
 		mode = machine.Headless
 	}
 	if old == nil {
-		if err := s.mgr.reserve(); err != nil {
+		if err := s.mgr.reserve(s, person); err != nil {
 			return false, err
 		}
 	} else { // the new container takes the old one's place, with everything but the typed text
@@ -189,7 +216,7 @@ func (s *Session) run(ctx context.Context, mode machine.Mode) (restarted bool, e
 	}
 	state, err := s.startState()
 	if err != nil {
-		s.mgr.release()
+		s.mgr.release(s)
 		return false, err
 	}
 	m, err := s.mgr.Backend.Start(ctx, s.saved.Name, mode)
@@ -199,7 +226,7 @@ func (s *Session) run(ctx context.Context, mode machine.Mode) (restarted bool, e
 		}
 	}
 	if err != nil {
-		s.mgr.release()
+		s.mgr.release(s)
 		s.log.Warnw("a browser did not start", "mode", mode, "error", err)
 		return false, errors.New("the browser did not start: try again")
 	}
@@ -244,7 +271,7 @@ func (s *Session) Act(ctx context.Context, needsPage bool, do func(context.Conte
 	}
 	// A caller that hangs up does not stop the browser, so the action keeps the gate until it ends.
 	ctx = context.WithoutCancel(ctx)
-	if restarted, err = s.run(ctx, ""); err != nil || restarted && needsPage {
+	if restarted, err = s.run(ctx, "", false); err != nil || restarted && needsPage {
 		return nil, restarted, err
 	}
 	out, err = do(ctx, s.m)
@@ -366,7 +393,7 @@ func (s *Session) close(ctx context.Context) {
 		return
 	}
 	s.stop(ctx, m)
-	s.mgr.release()
+	s.mgr.release(s)
 	s.keep()
 	s.log.Infow("browser closed")
 }
@@ -379,7 +406,7 @@ func (s *Session) drop(ctx context.Context) {
 	}
 	s.log.Warnw("a browser stopped by itself")
 	s.stop(ctx, m)
-	s.mgr.release()
+	s.mgr.release(s)
 	s.keep()
 }
 

@@ -162,7 +162,7 @@ func browser(action string, args map[string]any) func(context.Context, *machine.
 }
 
 func addAgentTools(s *mcp.Server, o Options) {
-	mcp.AddTool(s, &mcp.Tool{Name: "browser_open", Description: "Open a browser without a screen, or another page in one that is open. The answer has its name, which every other tool takes."},
+	mcp.AddTool(s, &mcp.Tool{Name: "browser_open", Description: "Open a page in a browser without a screen. For a page that search or fetch cannot read, or that you must see or use. Give the name of a browser you already have to go to the next page in it. The answer has the name, which every other tool takes."},
 		func(ctx context.Context, req *mcp.CallToolRequest, in opening) (*mcp.CallToolResult, any, error) {
 			owner, err := caller(req, callers.Agent)
 			if err != nil {
@@ -198,6 +198,18 @@ func addAgentTools(s *mcp.Server, o Options) {
 		true, func(in tabsIn) map[string]any { return map[string]any{"do": in.Do, "index": in.Index} })
 	act(s, o, "browser_screenshot", "Take a picture of the current page.",
 		false, func(named) map[string]any { return map[string]any{} })
+
+	mcp.AddTool(s, &mcp.Tool{Name: "browser_close", Description: "Close a browser you no longer need. Its logins are kept if it has a logins name."},
+		func(ctx context.Context, req *mcp.CallToolRequest, in named) (*mcp.CallToolResult, any, error) {
+			sess, err := own(o, req, in)
+			if err != nil {
+				return nil, nil, err
+			}
+			if err := sess.Close(ctx); err != nil {
+				return nil, nil, err
+			}
+			return text("Closed."), nil, nil
+		})
 
 	opens(s, o, "browser_show", "Show the person a browser live in the chat, on a screen that they can take over. A browser without a screen gets one, with the same logins and page.",
 		func(in showIn) (showIn, string, error) { return in, "", nil })
