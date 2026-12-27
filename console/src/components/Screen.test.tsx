@@ -75,6 +75,23 @@ it("says what the agent needs, and hands back with a message to the chat", async
   expect(said).toEqual(["I'm done on the desktop. It's yours again, please continue."]);
 });
 
+it("takes over on a double-click on the picture, and only says so on a single one", async () => {
+  show(chat("m-1"));
+  const picture = await screen.findByTitle<HTMLIFrameElement>("Live desktop");
+  await screen.findByRole("button", { name: "Take over" });
+  const click = (count: number) =>
+    act(async () => void window.dispatchEvent(new MessageEvent("message", { source: picture.contentWindow, data: { type: "aos-desktop:click", count } })));
+  await click(1);
+  await screen.findByText("Double-click to take over");
+  expect(calls).toEqual(["view_open"]);
+  await click(2);
+  await screen.findByText("You have control");
+  await click(1);
+  await click(2);
+  expect(screen.queryByText("Double-click to take over")).toBeNull();
+  expect(calls).toEqual(["view_open", "control take"]);
+});
+
 it("does not tell the agent that it has control when the hand back failed", async () => {
   server.human = true;
   show(chat("m-1"));

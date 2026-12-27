@@ -65,6 +65,8 @@
   addEventListener(
     "click",
     (e) => {
+      // A mouse on the picture: the chat's view decides what it means while the person only watches.
+      if (e.isTrusted && e.pointerType === "mouse" && e.target.id === "overlayInput") parent.postMessage({ type: "aos-desktop:click", count: e.detail }, "*");
       const a = e.target.closest?.("a[download]");
       if (!a || !a.href.startsWith(location.origin + "/")) return;
       e.preventDefault();

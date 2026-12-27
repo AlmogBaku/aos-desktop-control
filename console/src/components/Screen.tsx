@@ -10,6 +10,7 @@ import { listen, type Voice } from "@/lib/voice";
 
 const POLL_MS = 2000;
 const FIRST_SHAPE = 1366 / 768; // a new screen's width / height (machine/service.py)
+const HINT_MS = 2500;
 const WORK_RATIO = 0.72; // height / width of this view while a person works in it; the screen follows
 
 /** The server's `status` answer. */
@@ -60,6 +61,7 @@ export function Screen() {
   const [shape, setShape] = useState(FIRST_SHAPE);
   const [note, setNote] = useState<Note | null>(null);
   const [consent, setConsent] = useState(false);
+  const [hint, setHint] = useState(false);
   const [busy, setBusy] = useState<"" | "open" | "take" | "hand_back" | "record">("");
 
   const refresh = useCallback(async () => {
@@ -163,6 +165,23 @@ export function Screen() {
     if (!(await control("take"))) return;
     live.current?.focus();
   };
+
+  // The server drops both clicks: they come before the control. A double-click later is the page's own.
+  const watching = mine && !elsewhere && !lost && !busy && !!status && !status.human;
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      if (!watching || e.source !== live.current?.contentWindow || e.data?.type !== "aos-desktop:click") return;
+      setHint(e.data.count === 1);
+      if (e.data.count === 2) void take();
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  });
+  useEffect(() => {
+    if (!hint) return;
+    const id = setTimeout(() => setHint(false), HINT_MS);
+    return () => clearTimeout(id);
+  }, [hint]);
 
   const start = async (withVoice: boolean) => {
     setBusy("record");
@@ -315,6 +334,11 @@ export function Screen() {
             className="size-full border-0"
             style={works ? undefined : { width: `min(100cqw, 100cqh * ${shape})`, height: `min(100cqh, 100cqw / ${shape})` }}
           />
+          {hint && watching && (
+            <p role="status" className="pointer-events-none absolute bottom-4 rounded-lg bg-foreground px-3 py-2 text-sm font-medium text-card">
+              {t.doubleClick}
+            </p>
+          )}
         </div>
       )}
     </Frame>

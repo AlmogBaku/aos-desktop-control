@@ -26,6 +26,8 @@ what must I do, and what does the screen look like.
 - A closed desktop opens only when the person asks: scrolling to an old message must not start a container.
 - One message shows the live picture: the newest one, or the one where the person pressed "Show here". The others
   say that it is shown elsewhere.
+- While the person only watches, a double-click on the picture takes over and a single click says so. With control, every
+  click is the page's.
 - When the connection is lost, the picture dims.
 - When the chat does not get a message, the view says so and says what to write.
 
