@@ -84,19 +84,23 @@ function parseResult<T>(
   return result.structuredContent as T;
 }
 
+function applyLocale(locale: string): void {
+  document.documentElement.lang = locale.split("-")[0]!;
+  document.documentElement.dir = locale.startsWith("he") ? "rtl" : "ltr";
+}
+
 /**
  * Create the live bridge that connects to the MCP Apps host via window.parent.
  * Connection starts immediately; handleReady resolves when the host sends the
  * open_desktop tool result (carrying structuredContent.handle).
  * Applies host theme + CSS variables whenever hostcontextchanged fires.
  */
-/** Inline height the console asks the host for (toolbar + desktop + the capture notice). */
-export const INLINE_HEIGHT = 560;
-
 export function createBridge(): Bridge {
   const app = new App({ name: "aos-desktop-console", version: "0.1.0" }, {}, {
     autoResize: false,
   });
+
+  let height = 440; // until the view has measured itself
 
   let resolveHandle!: (h: string) => void;
   const handleReady = new Promise<string>((r) => {
@@ -126,9 +130,7 @@ export function createBridge(): Bridge {
     ctxListeners.forEach((l) => l(ctx));
     if (ctx.theme) applyDocumentTheme(ctx.theme);
     if (ctx.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
-    if (ctx.locale) {
-      document.documentElement.lang = ctx.locale.split("-")[0];
-    }
+    if (ctx.locale) applyLocale(ctx.locale);
   });
 
   // Connect in the background — callers use handleReady to await the handle.
@@ -139,10 +141,11 @@ export function createBridge(): Bridge {
       const ctx = app.getHostContext();
       if (ctx?.theme) applyDocumentTheme(ctx.theme);
       if (ctx?.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
+      if (ctx?.locale) applyLocale(ctx.locale);
       if (ctx) ctxListeners.forEach((l) => l(ctx));
       // The console fills its frame (h-dvh), so autoResize would echo the host's default back;
-      // ask for a fixed inline height instead (the host caps it; fullscreen ignores it).
-      return app.sendSizeChanged({ height: INLINE_HEIGHT });
+      // ask for the view's own height instead (the host caps it; fullscreen ignores it).
+      return app.sendSizeChanged({ height });
     })
     .catch(() => {
       // Connection failure — handleReady stays pending; app shows connecting state.
@@ -173,7 +176,10 @@ export function createBridge(): Bridge {
         .then(() => {}),
     requestDisplayMode: (mode) =>
       app.requestDisplayMode({ mode }).then(() => {}),
-    setHeight: (height) => void app.sendSizeChanged({ height }),
+    setHeight: (px) => {
+      height = px;
+      void app.sendSizeChanged({ height }).catch(() => {}); // before the handshake: sent on connect
+    },
     getHostContext: () => app.getHostContext(),
     onHostContextChanged: (handler) => {
       ctxListeners.add(handler);

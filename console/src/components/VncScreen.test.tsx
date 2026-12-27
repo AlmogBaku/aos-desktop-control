@@ -22,6 +22,7 @@ vi.mock("@novnc/novnc", () => {
       disconnected();
     }
     focus() {}
+    sendKey() {}
   }
   return { default: FakeRFB };
 });

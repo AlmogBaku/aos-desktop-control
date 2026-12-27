@@ -14,7 +14,7 @@ from .errors import refused, usage
 REF_RE = re.compile(r"^s-[a-z2-7]{8}$")
 SESSION_RE = re.compile(r"^session-\d{8}-\d{6}$")
 
-# §6 layout: files and directories to copy
+# §6 layout: files to copy
 _FILES = [
     "timeline.md",
     "steps.jsonl",
@@ -24,14 +24,13 @@ _FILES = [
     "nav.jsonl",
     "meta.json",
 ]
-_DIRS = ["frames"]
 
 
-def pull(ref: str, session: str, dest: Path, recordings_dir: Path,
-         include_snapshots: bool = False) -> dict:
+def pull(ref: str, session: str, dest: Path, recordings_dir: Path) -> dict:
     """Copy a §6 recording export to dest, running all refusal checks first.
 
-    include_snapshots is accepted but is a no-op in v0.3 (ax.jsonl is not produced).
+    The pictures (frames/) stay with the recorder: they can show what was typed, and the person was
+    told they are deleted after the recorder's retention. A copy would outlive that promise.
     Returns a summary dict.
     """
     # Regex validation
@@ -90,19 +89,10 @@ def pull(ref: str, session: str, dest: Path, recordings_dir: Path,
         else:
             missing_files.append(fname)
 
-    for dname in _DIRS:
-        dp = src / dname
-        if dp.is_dir():
-            shutil.copytree(dp, dest / dname)
-            copied_files.append(dname + "/")
-        else:
-            missing_files.append(dname + "/")
-
     return {
         "ref": ref,
         "session": session,
         "dest": str(dest),
         "copied": copied_files,
         "missing": missing_files,
-        "include_snapshots_noop": include_snapshots,
     }

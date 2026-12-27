@@ -28,6 +28,8 @@ A pulled recording at `<dest>/`:
 - `steps.jsonl` — structured step data with `dom`, `net`, `frames` arrays
 - `meta.json` — session metadata
 
+No pictures: they stay with the recorder, which deletes them after its retention. Cite frame ids only.
+
 Narration is sourced from the interview chat: the subject's messages between the
 `open_desktop` call and `recording saved: <id>`, aligned to `timeline.md` by order.
 

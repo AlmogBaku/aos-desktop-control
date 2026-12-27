@@ -11,10 +11,13 @@ declare module "@novnc/novnc" {
     constructor(target: HTMLElement, urlOrChannel: string | WebSocket, options?: RFBOptions);
     scaleViewport: boolean;
     resizeSession: boolean;
+    clipViewport: boolean;
+    dragViewport: boolean;
     viewOnly: boolean;
     focusOnClick: boolean;
     background: string;
     disconnect(): void;
     focus(): void;
+    sendKey(keysym: number, code: string | null, down?: boolean): void;
   }
 }

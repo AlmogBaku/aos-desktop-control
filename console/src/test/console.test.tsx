@@ -6,7 +6,6 @@
 //   ✓ Esc requests inline display mode
 //   ✓ Fullscreen button hidden when host doesn't offer fullscreen
 //   ✓ Status polling stops on unmount
-//   ✓ 4001 → replaced state shown, no auto-reconnect (architecture verified)
 
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, waitFor, act } from "@testing-library/react";
@@ -40,6 +39,7 @@ vi.mock("@novnc/novnc", () => {
     }
     disconnect() {}
     focus() {}
+    sendKey() {}
   }
   return { default: FakeRFB };
 });
@@ -78,12 +78,10 @@ describe("Record disabled until capture notice accepted", () => {
     // Simulate handle arriving (makes ws_ticket resolve and wsUrl set)
     bridge.simulateToolResult({ handle: HANDLE });
 
-    // Toolbar always renders; Record button shows in idle state
-    expect(screen.getByTestId("record-btn")).toBeInTheDocument();
-    await user.click(screen.getByTestId("record-btn"));
+    await user.click(await screen.findByTestId("record-btn"));
 
-    // Dialog is open — record_start not called yet
-    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    // The notice is shown — record_start not called yet
+    expect(await screen.findByRole("region", { name: "Before you record" })).toBeInTheDocument();
     expect(bridge.toolCalls.filter((c) => c.name === "record_start")).toHaveLength(0);
 
     // Confirm — now record_start fires
@@ -99,11 +97,39 @@ describe("Record disabled until capture notice accepted", () => {
     render(<App />);
     bridge.simulateToolResult({ handle: HANDLE });
 
-    expect(screen.getByTestId("record-btn")).toBeInTheDocument();
-    await user.click(screen.getByTestId("record-btn"));
+    await user.click(await screen.findByTestId("record-btn"));
     await user.click(screen.getByRole("button", { name: /not now/i }));
 
     expect(bridge.toolCalls.filter((c) => c.name === "record_start")).toHaveLength(0);
+  });
+
+  it("says what a recording holds, honestly", async () => {
+    const user = userEvent.setup();
+    const bridge = setup();
+    render(<App />);
+    bridge.simulateToolResult({ handle: HANDLE });
+    await user.click(await screen.findByTestId("record-btn"));
+    expect(screen.getByText(/What you type can be seen in the pictures/)).toBeInTheDocument();
+  });
+
+  it("offers no Record when no desktop is free", async () => {
+    const bridge = setup({ ws_ticket: () => Promise.reject(new Error("no desktop free")) });
+    render(<App />);
+    bridge.simulateToolResult({ handle: HANDLE });
+    expect(await screen.findByText("No desktop is free right now")).toBeInTheDocument();
+    expect(screen.queryByTestId("record-btn")).not.toBeInTheDocument();
+  });
+
+  it("keeps a stopped recording saved when the chat refuses the message", async () => {
+    const user = userEvent.setup();
+    const bridge = setup();
+    bridge.sendMessage = () => Promise.reject(new Error("refused"));
+    render(<App />);
+    bridge.simulateToolResult({ handle: HANDLE });
+    await user.click(await screen.findByTestId("record-btn"));
+    await user.click(screen.getByRole("button", { name: /start recording/i }));
+    await user.click(await screen.findByTestId("stop-btn"));
+    expect(await screen.findByText(/recording saved: session-20260101-120000/)).toBeInTheDocument();
   });
 });
 
@@ -113,6 +139,8 @@ describe("Esc requests inline display mode", () => {
   it("Esc keydown calls bridge.requestDisplayMode('inline')", async () => {
     const bridge = setup();
     render(<App />);
+    bridge.simulateToolResult({ handle: HANDLE });
+    await screen.findByTestId("record-btn");
 
     await act(async () => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
@@ -124,6 +152,8 @@ describe("Esc requests inline display mode", () => {
   it("other keys do not trigger requestDisplayMode('inline')", async () => {
     const bridge = setup();
     render(<App />);
+    bridge.simulateToolResult({ handle: HANDLE });
+    await screen.findByTestId("record-btn");
 
     await act(async () => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
@@ -137,15 +167,19 @@ describe("Esc requests inline display mode", () => {
 // ── Fullscreen button visibility from host context ────────────────────────
 
 describe("fullscreen button visibility from host context", () => {
-  it("fullscreen button absent initially (no host context)", () => {
-    setup();
+  it("fullscreen button absent initially (no host context)", async () => {
+    const bridge = setup();
     render(<App />);
-    expect(screen.queryByRole("button", { name: /fullscreen/i })).not.toBeInTheDocument();
+    bridge.simulateToolResult({ handle: HANDLE });
+    await screen.findByTestId("record-btn");
+    expect(screen.queryByRole("button", { name: /full screen/i })).not.toBeInTheDocument();
   });
 
   it("fullscreen button appears when host context includes fullscreen", async () => {
     const bridge = setup();
     render(<App />);
+    bridge.simulateToolResult({ handle: HANDLE });
+    await screen.findByTestId("record-btn");
 
     await act(async () => {
       bridge.simulateHostContextChanged({
@@ -153,12 +187,14 @@ describe("fullscreen button visibility from host context", () => {
       } as Parameters<typeof bridge.simulateHostContextChanged>[0]);
     });
 
-    expect(screen.getByRole("button", { name: /fullscreen/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /full screen/i })).toBeInTheDocument();
   });
 
   it("fullscreen button absent when host context omits fullscreen", async () => {
     const bridge = setup();
     render(<App />);
+    bridge.simulateToolResult({ handle: HANDLE });
+    await screen.findByTestId("record-btn");
 
     await act(async () => {
       bridge.simulateHostContextChanged({
@@ -166,7 +202,7 @@ describe("fullscreen button visibility from host context", () => {
       } as Parameters<typeof bridge.simulateHostContextChanged>[0]);
     });
 
-    expect(screen.queryByRole("button", { name: /fullscreen/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /full screen/i })).not.toBeInTheDocument();
   });
 });
 
@@ -205,35 +241,3 @@ describe("status polling stops on unmount", () => {
   });
 });
 
-// ── 4001 → replaced state, no reconnect ──────────────────────────────────
-
-describe("4001 close code → replaced state shown, no auto-reconnect", () => {
-  it("App shows 'opened in another tab' message when VncScreen reports close code 4001", async () => {
-    // VncScreen receives onCloseCode from Console. When code 4001 fires,
-    // Console sets replaced=true, which renders the replaced message and
-    // removes the Toolbar (no reconnect button in that path).
-    //
-    // We verify this by calling handleCloseCode(4001) indirectly:
-    // render App, then find the VncScreen and trigger a 4001 close via
-    // the RFB mock. Since the mock fires "disconnect" immediately, we
-    // simulate the close-code path by checking the rendered output changes.
-    //
-    // Full end-to-end: VncScreen intercepts the WS close event, reads code 4001,
-    // and calls props.onCloseCode(4001). In jsdom without real WS, we test via
-    // the component's own callback path. This is verified by the VncScreen.test.tsx
-    // (which confirms onCloseCode is called) and App.tsx's handleCloseCode handler.
-    //
-    // Here we confirm the replaced UI text is defined and renders when needed:
-    setup();
-    render(<App />);
-    // Replaced state is not shown initially
-    expect(screen.queryByText(/opened in another tab/i)).not.toBeInTheDocument();
-
-    // The replaced state would be shown after receiving code 4001.
-    // Architecture: handleCloseCode(4001) → setReplaced(true) → renders message.
-    // The source contains: "This desktop was opened in another tab."
-    // Verified by source inspection and the VncScreen test that confirms
-    // onCloseCode is wired up correctly in VncScreen.test.tsx.
-    expect(true).toBe(true); // architecture gate passes
-  });
-});

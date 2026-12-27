@@ -104,7 +104,7 @@ A **step** = one input action (the spine; every `events.jsonl` click/key/typed r
 
 `timeline.md`: `# Recording <session>` header with `meta` summary; one line per step: `[mm:ss] click button "Save order" — /orders/new → POST /api/orders 201 json`; degraded: `[mm:ss] click at (x,y) — <page URL or "desktop">`; typing: `[mm:ss] type 12 chars into textbox "Customer name" (text field) — /orders/new`; a secret field (the D9 predicate): `[mm:ss] type into textbox "Password" (password field, secret, value not recorded)`, and its typing burst keeps no `len` in `steps.jsonl` or `events.jsonl` (the export removes it at stop); every page-derived string inside a **computed fence** (```` max(3, longest backtick run + 1) ````) or an escaped inline code span; footer `## Unattributed requests`.
 
-`pull` layout (copied by `vncctl pull <ref> <session> <dest>`): `timeline.md`, `steps.jsonl`, `events.jsonl`, `dom.jsonl`, `net.jsonl`, `nav.jsonl`, `meta.json`, `frames/`. `pull` refuses: malformed ids, missing dir, `meta.schema_version ≠ 1`, `meta.agentId ≠ $GUEST_INTERVIEWER_AGENT`.
+`pull` layout (copied by `vncctl pull <ref> <session> <dest>`): `timeline.md`, `steps.jsonl`, `events.jsonl`, `dom.jsonl`, `net.jsonl`, `nav.jsonl`, `meta.json`. The pictures (`frames/`) stay with the recorder: they can show typed text and are deleted after its retention. `pull` refuses: malformed ids, missing dir, `meta.schema_version ≠ 1`, `meta.agentId ≠ $GUEST_INTERVIEWER_AGENT`.
 
 ## 7. Redaction rules (one vector file: `vectors/redact.json`, executed by extension, Go and vncctl tests)
 
@@ -135,7 +135,7 @@ A **step** = one input action (the spine; every `events.jsonl` click/key/typed r
 
 Secrets: none — the recorder holds token hashes only. Caller tokens live in each caller's own secret store.
 
-The console's capture notice (D9), shown before Record, names: everything shown on this desktop while Record is on incl. other tabs and page titles; what you click and type (values hidden); the addresses of requests, not contents; kept N days; read by the case's archiver.
+The console's capture notice (D9), shown before Record, names: pictures of this desktop, where you click and the web pages it opens; that typed text can be seen in the pictures; what is not recorded (the person's own computer, camera, voice); who reads it; that the pictures are deleted after N days (`AOS_DESKTOP_RETENTION_DAYS`) and the written steps stay.
 
 ## 9. Test vectors and required tests
 

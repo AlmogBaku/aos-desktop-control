@@ -84,8 +84,10 @@ Extracted from API.md §5 and §6. One hop — read this instead of the API cont
   net.jsonl         — net layer
   nav.jsonl         — nav layer
   meta.json         — manifest
-  frames/           — NNNNN.png keyframes
 ```
+
+The pictures (`frames/`) are not copied. They can show typed text, and the recorder deletes them after its
+retention.
 
 ### steps.jsonl format (§6)
 

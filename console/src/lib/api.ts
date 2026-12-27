@@ -56,17 +56,17 @@ export const api = {
   },
 
   /**
-   * record_stop tool.
-   * On success sends `ui/message` with EXACT text `recording saved: <session>`
-   * into the chat (API.md §3 contract).
+   * record_stop tool, then the EXACT chat text `recording saved: <session>` (API.md §3 contract).
+   * `told` is false when the recording is saved but the chat refused the message.
    */
-  async stop(): Promise<{ session: string }> {
+  async stop(): Promise<{ session: string; told: boolean }> {
     const bridge = b();
-    const handle = await bridge.handleReady;
-    const result = await bridge.recordStop(handle);
-    // EXACT text per contract
-    await bridge.sendMessage(`recording saved: ${result.session}`);
-    return result;
+    const { session } = await bridge.recordStop(await bridge.handleReady);
+    const told = await bridge.sendMessage(`recording saved: ${session}`).then(
+      () => true,
+      () => false,
+    );
+    return { session, told };
   },
 };
 

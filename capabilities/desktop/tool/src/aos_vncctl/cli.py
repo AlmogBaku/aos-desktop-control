@@ -126,7 +126,6 @@ def cmd_pull(a) -> int:
         session=a.session,
         dest=Path(a.dest).expanduser().resolve(),
         recordings_dir=recordings_dir,
-        include_snapshots=a.include_snapshots,
     )
     _out(summary)
     return EXIT_OK
@@ -208,8 +207,6 @@ def build_parser() -> argparse.ArgumentParser:
     pl.add_argument("ref", help="recording ref (s-[a-z2-7]{8})")
     pl.add_argument("session", help="session id (session-YYYYMMDD-HHMMSS)")
     pl.add_argument("dest", help="destination path (must not exist)")
-    pl.add_argument("--include-snapshots", action="store_true",
-                    help="include accessibility snapshots (no-op in v0.3; ax.jsonl not produced)")
 
     tk = sub.add_parser("token",
                         help="generate a bearer token for an interviewer MCP caller and write it to an env file")

@@ -88,13 +88,6 @@ describe("useRecording", () => {
     expect(result.current.rec.seedElapsed).toBe(0);
   });
 
-  it("rename updates local name without touching the server", async () => {
-    const { result } = renderHook(() => useRecording());
-    await waitFor(() => expect(result.current.rec.state).toBe("idle"));
-    await act(async () => { result.current.rename("My session"); });
-    expect(result.current.rec.name).toBe("My session");
-  });
-
   it("record_start error propagates to the caller", async () => {
     const bridge = createFakeBridge({
       status: () => ({ ref: "s-aaaaaaaa", open: false }),

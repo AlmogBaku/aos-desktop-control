@@ -26,14 +26,14 @@ vi.mock("@modelcontextprotocol/ext-apps", () => {
   };
 });
 
-import { createBridge, INLINE_HEIGHT } from "./bridge";
+import { createBridge } from "./bridge";
 
 describe("createBridge", () => {
   it("delivers the initial host context to subscribers and requests the inline height", async () => {
     const seen: unknown[] = [];
     const bridge = createBridge();
     bridge.onHostContextChanged((c) => seen.push(c));
-    await vi.waitFor(() => expect(sizes).toEqual([{ height: INLINE_HEIGHT }]));
+    await vi.waitFor(() => expect(sizes[0]).toEqual({ height: expect.any(Number) }));
     expect(seen).toEqual([ctx]);
   });
 });

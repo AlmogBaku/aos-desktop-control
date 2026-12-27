@@ -1,116 +1,62 @@
 @import "tailwindcss";
 
-/*
-  aos-desktop console styles.
-  Base palette comes from tokens.css (linked in index.html from the guest origin
-  with a local /tokens.css fallback). This file defines only console-specific
-  tokens that are not in the shared palette, wires them into Tailwind 4's
-  @theme, and handles dark-mode mapping.
-*/
+/* The chat (the MCP Apps host) sends its colours under the spec's --color-* names and says which
+   theme it uses with data-theme and color-scheme. Every token here takes the host's value first,
+   then a default for that theme. Violet is ours: the spec has no name for an action colour. */
+@custom-variant dark (&:is([data-theme="dark"] *));
 
-/* ── Console-specific tokens (not in tokens.css) ─────────────────────────── */
 :root {
-  /* The surface-sunk layer behind the VNC canvas */
-  --surface-sunk: oklch(0.93 0.003 265);
-
-  /* Recording state colors */
-  --rec:       oklch(0.58 0.22 24);
-  --rec-ink:   oklch(0.50 0.22 24);
-  --rec-wash:  oklch(0.97 0.02  24);
-
-  /* Wash tints for hover states (derived from primary) */
-  --primary-wash: oklch(0.96 0.018 285);
-  --primary-ink:  oklch(0.52 0.22  285);
-
-  /* teal accent not in tokens.css */
-  --accent-teal: oklch(0.57 0.10 222);
-
-  /* Warning ink (readable on card background) */
-  --warning-ink: oklch(0.50 0.14  55);
+  color-scheme: light dark;
+  --card: var(--color-background-primary, light-dark(#fff, oklch(0.275 0.006 265)));
+  --muted: var(--color-background-secondary, light-dark(oklch(0.945 0.005 265), oklch(0.285 0.006 265)));
+  --secondary: var(--color-background-tertiary, light-dark(oklch(0.94 0.006 265), oklch(0.32 0.006 265)));
+  --foreground: var(--color-text-primary, light-dark(oklch(0.205 0.008 265), oklch(0.94 0.004 265)));
+  --muted-foreground: var(--color-text-secondary, light-dark(oklch(0.5 0.012 265), oklch(0.72 0.006 265)));
+  --border: var(--color-border-primary, light-dark(oklch(0.2 0.008 265 / 12%), oklch(1 0 0 / 14%)));
+  --waiting: var(--color-text-warning, light-dark(oklch(0.66 0.17 55), oklch(0.77 0.14 60)));
+  --primary: light-dark(oklch(0.55 0.22 285), oklch(0.69 0.2 285));
+  --primary-hover: light-dark(oklch(0.5 0.22 285), oklch(0.74 0.18 285));
+  --primary-foreground: light-dark(oklch(0.985 0 0), oklch(0.22 0.008 265));
+  --ring: var(--color-ring-primary, var(--primary));
+  --rec: light-dark(oklch(0.55 0.21 24), oklch(0.7 0.18 24));
+  --rec-foreground: light-dark(oklch(0.985 0 0), oklch(0.2 0.02 24));
 }
 
-.dark {
-  --surface-sunk: oklch(0.20 0.005 265);
-  --rec:          oklch(0.67 0.20  24);
-  --rec-ink:      oklch(0.80 0.16  24);
-  --rec-wash:     oklch(0.27 0.025 24);
-  --primary-wash: oklch(0.29 0.025 285);
-  --primary-ink:  oklch(0.74 0.18  285);
-  --accent-teal:  oklch(0.72 0.10  222);
-  --warning-ink:  oklch(0.77 0.14  60);
-}
-
-/* ── Tailwind 4 theme bridge ─────────────────────────────────────────────── */
 @theme inline {
-  /* Tokens from tokens.css */
-  --color-background:       var(--background);
-  --color-foreground:       var(--foreground);
-  --color-card:             var(--card);
-  --color-card-foreground:  var(--card-foreground);
-  --color-popover:          var(--popover);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-muted:            var(--muted);
+  --color-card: var(--card);
+  --color-muted: var(--muted);
+  --color-secondary: var(--secondary);
+  --color-foreground: var(--foreground);
   --color-muted-foreground: var(--muted-foreground);
-  --color-border:           var(--border);
-  --color-input:            var(--input);
-  --color-ring:             var(--ring);
-  --color-primary:          var(--primary);
+  --color-border: var(--border);
+  --color-waiting: var(--waiting);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
   --color-primary-foreground: var(--primary-foreground);
-  --color-secondary:        var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-accent:           var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-destructive:      var(--destructive);
-  --color-success:          var(--success);
-  --color-info:             var(--info, var(--primary));
-  --color-warning:          var(--warning);
-
-  /* Console-specific */
-  --color-surface-sunk:  var(--surface-sunk);
-  --color-rec:           var(--rec);
-  --color-rec-ink:       var(--rec-ink);
-  --color-rec-wash:      var(--rec-wash);
-  --color-primary-wash:  var(--primary-wash);
-  --color-primary-ink:   var(--primary-ink);
-  --color-accent-teal:   var(--accent-teal);
-  --color-warning-ink:   var(--warning-ink);
-
-  /* Radii from tokens.css */
-  --radius-sm: var(--radius-sm);
-  --radius-md: var(--radius-md);
-  --radius-lg: var(--radius-lg);
-  --radius-xl: var(--radius-xl, calc(var(--radius) * 1.4));
-
-  /* Fonts from tokens.css */
-  --font-sans: var(--font-sans, Inter, ui-sans-serif, system-ui, sans-serif);
-  --font-mono: var(--font-mono, "SFMono-Regular", Consolas, "Liberation Mono", monospace);
+  --color-ring: var(--ring);
+  --color-rec: var(--rec);
+  --color-rec-foreground: var(--rec-foreground);
+  --font-sans: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
 }
 
-/* ── Base reset ──────────────────────────────────────────────────────────── */
-* {
-  border-color: var(--border);
+/* In the base layer, so a border utility on an element still wins. */
+@layer base {
+  * {
+    border-color: var(--border);
+  }
 }
 
 html[lang="he"] {
-  --font-sans: Arial, ui-sans-serif, system-ui, sans-serif;
+  --default-font-family: Arial, ui-sans-serif, system-ui, sans-serif;
 }
 
 body {
   margin: 0;
-  background: var(--background);
+  background: var(--card);
   color: var(--foreground);
-  font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
 }
 
-/* Tabular figures for the recording timer */
-.tabular {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.01em;
-}
-
-/* ── Reduced motion ──────────────────────────────────────────────────────── */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

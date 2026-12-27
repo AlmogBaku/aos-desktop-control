@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Hand, Keyboard, Maximize } from "lucide-react";
+import { Hand, ZoomIn, ZoomOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { ConnectionPill } from "./ConnectionPill";
+import { Frame, type Tone } from "./Frame";
+import { TouchKeys } from "./TouchKeys";
 import type { ConnState } from "./VncScreen";
 import { useBridge } from "@/lib/bridge";
-
-/** What the chat receives on Hand back, so that the agent continues by itself. */
-export const HAND_BACK_MESSAGE = "I'm done in the browser. It's yours again, please continue.";
+import { useHost } from "@/lib/strings";
+import { usePicture } from "@/lib/usePicture";
 
 const RETRY_MS = 2000;
+const WIDE = { w: 1280, h: 720 }; // until the first picture arrives
 
 interface Control {
   you: boolean;
@@ -21,27 +22,25 @@ interface PageState {
   title: string;
 }
 
+const onPhone = () => window.matchMedia?.("(pointer: coarse)").matches ?? false;
+
 // BrowserScreen shows an agent's browser live and lets one person take it over. The server decides
 // who has control and drops input from anyone else; this view only sends and shows.
 export function BrowserScreen() {
   const bridge = useBridge();
+  const { t, canFullscreen } = useHost();
   const canvas = useRef<HTMLCanvasElement>(null);
-  const typing = useRef<HTMLTextAreaElement>(null);
+  const handBackButton = useRef<HTMLButtonElement>(null);
   const ws = useRef<WebSocket | null>(null);
   const [conn, setConn] = useState<ConnState>("connecting");
   const [control, setControl] = useState<Control>({ you: false, human: false, reason: "" });
   const [page, setPage] = useState<PageState | null>(null);
   const [taking, setTaking] = useState(false);
+  const [handed, setHanded] = useState<"" | "sent" | "failed">("");
   const [attempt, setAttempt] = useState(0);
-  const [fullscreen, setFullscreen] = useState(false);
+  const [size, setSize] = useState({ w: 0, h: 0 });
   const viewer = useRef<string | undefined>(undefined);
-  const bars = useRef<HTMLDivElement>(null);
-  const [ratio, setRatio] = useState(0); // height / width of the picture
-
-  useEffect(
-    () => bridge.onHostContextChanged((c) => c.availableDisplayModes && setFullscreen(c.availableDisplayModes.includes("fullscreen"))),
-    [bridge],
-  );
+  const { zoomed, zoom, pan, pinch } = usePicture(canvas, size);
 
   // One connection at a time, reopened by itself: a phone drops it whenever the screen locks.
   useEffect(() => {
@@ -72,7 +71,7 @@ export function BrowserScreen() {
             if (el.width !== image.width || el.height !== image.height) {
               el.width = image.width;
               el.height = image.height;
-              setRatio(image.height / image.width);
+              setSize({ w: image.width, h: image.height });
             }
             el.getContext("2d")?.drawImage(image, 0, 0);
           }
@@ -84,6 +83,7 @@ export function BrowserScreen() {
         if (msg.type === "control") {
           setControl(msg);
           setTaking(false);
+          if (msg.human || msg.reason) setHanded("");
         }
       };
     })().catch(again);
@@ -95,19 +95,18 @@ export function BrowserScreen() {
     };
   }, [bridge, attempt]);
 
-  // The view is as tall as its picture, so a phone shows no empty space around it.
-  useEffect(() => {
-    const fit = () => {
-      if (ratio && bars.current) bridge.setHeight(Math.ceil(bars.current.offsetHeight + bars.current.offsetWidth * ratio));
-    };
-    fit();
-    window.addEventListener("resize", fit);
-    return () => window.removeEventListener("resize", fit);
-  }, [bridge, ratio, control]);
-
   const send = useCallback((msg: object) => {
     if (ws.current?.readyState === WebSocket.OPEN) ws.current.send(JSON.stringify(msg));
   }, []);
+
+  // A phone cannot show a whole page in a legible size: it gets the full screen and starts zoomed in.
+  useEffect(() => {
+    if (!onPhone()) return;
+    zoom(control.you);
+    if (canFullscreen) void bridge.requestDisplayMode(control.you ? "fullscreen" : "inline").catch(() => {});
+    // Only when control changes hands.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [control.you]);
 
   const take = () => {
     setTaking(true);
@@ -116,99 +115,95 @@ export function BrowserScreen() {
   };
   const handBack = () => {
     send({ type: "hand_back" });
-    void bridge.sendMessage(HAND_BACK_MESSAGE);
+    setHanded("sent");
+    bridge.sendMessage(t.handBackMessage).catch(() => setHanded("failed"));
   };
 
-  useInput(canvas, control.you, send);
+  useInput(canvas, control.you, send, { pan, pinch, leave: () => handBackButton.current?.focus() });
 
-  // On a phone the keyboard opens only for a text field, and its keys arrive as text, not as keys.
-  const onType = (e: React.FormEvent<HTMLTextAreaElement>) => {
-    const text = e.currentTarget.value;
-    e.currentTarget.value = "";
-    if (text) send({ type: "text", text });
+  const live = conn === "connected";
+  const open = !!page?.running;
+  let tone: Tone = "quiet";
+  let title = t.watching;
+  let detail = "";
+  if (!live) {
+    title = page ? t.reconnecting : t.opening;
+    detail = control.you ? t.stillYours : "";
+  } else if (control.you) {
+    tone = "yours";
+    title = t.yours;
+    detail = control.reason || t.yoursDetail;
+  } else if (control.human) {
+    title = t.other;
+  } else if (control.reason) {
+    tone = "waiting";
+    title = t.asking;
+    detail = control.reason;
+  } else if (handed) {
+    title = t.handed;
+    detail = handed === "sent" ? t.handedDetail : t.handedFailed;
+    if (handed === "failed") tone = "waiting";
+  } else if (page && !open) {
+    title = t.closed;
+    detail = t.closedDetail;
+  }
+
+  const press = (key: string) => {
+    send({ type: "key", ev: "down", key });
+    send({ type: "key", ev: "up", key });
   };
-  const onTypeKey = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter" || e.key === "Backspace" || e.key === "Tab") {
-      e.preventDefault();
-      send({ type: "key", ev: "down", key: e.key });
-      send({ type: "key", ev: "up", key: e.key });
-    }
-  };
 
-  const status = control.you
-    ? "You have control. The agent waits."
-    : control.human
-      ? "Another person has control."
-      : control.reason || "The agent has control. You are watching.";
+  const actions = !live ? null : control.you ? (
+    <>
+      <Button ref={handBackButton} onClick={handBack}>
+        {t.handBack}
+      </Button>
+      <TouchKeys onText={(text) => send({ type: "text", text })} onKey={press} />
+      <Button look="icon" className="pointer-fine:hidden" aria-label={zoomed ? t.zoomOut : t.zoomIn} title={zoomed ? t.zoomOut : t.zoomIn} onClick={() => zoom(!zoomed)}>
+        {zoomed ? <ZoomOut /> : <ZoomIn />}
+      </Button>
+    </>
+  ) : open ? (
+    <Button look={tone === "waiting" && !handed ? "primary" : "quiet"} onClick={take} disabled={taking}>
+      <Hand />
+      {taking ? t.takingOver : control.human ? t.takeAnyway : t.takeOver}
+    </Button>
+  ) : null;
 
+  const shown = size.w ? size : WIDE;
   return (
-    <div className="flex h-dvh flex-col">
-      <div ref={bars} className="shrink-0">
-        <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b bg-[var(--card)] px-3 py-2">
-          <ConnectionPill state={conn} onReconnect={() => setAttempt((n) => n + 1)} />
-          <p role="status" className="min-w-40 flex-1 text-sm text-[var(--foreground)]" dir="auto">
-            {status}
-          </p>
-          {control.you ? (
-            <Button onClick={handBack} disabled={conn !== "connected"}>
-              Hand back
-            </Button>
-          ) : (
-            <Button onClick={take} disabled={conn !== "connected" || taking || !page?.running}>
-              <Hand className="size-4" />
-              {taking ? "Taking over…" : "Take over"}
-            </Button>
-          )}
-          {control.you && (
-            <Button variant="outline" aria-label="Open keyboard" className="pointer-fine:hidden" onClick={() => typing.current?.focus()}>
-              <Keyboard className="size-4" />
-            </Button>
-          )}
-          {fullscreen && (
-            <button
-              aria-label="Toggle fullscreen"
-              className="text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-              onClick={() => void bridge.requestDisplayMode("fullscreen").catch(() => {})}
-            >
-              <Maximize className="size-4" />
-            </button>
-          )}
-        </header>
-        <p className="shrink-0 truncate border-b px-3 py-1 text-xs text-[var(--muted-foreground)]" dir="ltr" title={page?.title}>
-          {page?.url || " "}
-        </p>
-      </div>
-      <main className="relative flex min-h-0 flex-1 items-center justify-center bg-[var(--surface-sunk)]">
-        <canvas
-          ref={canvas}
-          tabIndex={0}
-          aria-label="The agent's browser"
-          className={`max-h-full max-w-full outline-none ${control.you ? "touch-none ring-2 ring-[var(--primary)]" : ""} ${page?.running ? "" : "hidden"}`}
-        />
-        {page && !page.running && (
-          <p className="px-6 text-center text-sm text-[var(--muted-foreground)]">
-            The browser is closed. It opens when the agent uses it.
-          </p>
-        )}
-        <textarea
-          ref={typing}
-          aria-label="Type into the browser"
-          autoCapitalize="off"
-          autoComplete="off"
-          autoCorrect="off"
-          spellCheck={false}
-          onInput={onType}
-          onKeyDown={onTypeKey}
-          className="pointer-events-none absolute bottom-0 left-0 size-px resize-none opacity-0"
-          tabIndex={-1}
-        />
-      </main>
-    </div>
+    <Frame
+      tone={tone}
+      title={title}
+      detail={detail}
+      address={open ? page.url : undefined}
+      actions={actions}
+      ratio={page && !open ? 0 : shown.h / shown.w}
+      stale={!live}
+      touching={control.you && onPhone()}
+    >
+      <canvas
+        ref={canvas}
+        tabIndex={control.you ? 0 : -1}
+        aria-label={t.picture}
+        aria-keyshortcuts="Shift+Escape"
+        className={`absolute top-0 left-0 origin-top-left outline-none ${control.you ? "touch-none" : ""} ${open ? "" : "hidden"}`}
+      />
+    </Frame>
   );
 }
 
+interface Moves {
+  pan: (dx: number, dy: number) => { dx: number; dy: number };
+  pinch: (by: number, cx: number, cy: number) => void;
+  /** Shift+Escape: every other key belongs to the page. */
+  leave: () => void;
+}
+
 // Mouse, wheel, touch and keys on the picture, in fractions of the picture: the page can be larger than its picture.
-function useInput(ref: React.RefObject<HTMLCanvasElement | null>, active: boolean, send: (msg: object) => void) {
+function useInput(ref: React.RefObject<HTMLCanvasElement | null>, active: boolean, send: (msg: object) => void, moves: Moves) {
+  const latest = useRef(moves);
+  latest.current = moves;
   useEffect(() => {
     const el = ref.current;
     if (!el || !active) return;
@@ -220,7 +215,8 @@ function useInput(ref: React.RefObject<HTMLCanvasElement | null>, active: boolea
       };
     };
     const button = (e: MouseEvent) => (["left", "middle", "right"] as const)[e.button] ?? "left";
-    // A finger scrolls when it moves and clicks when it does not.
+    // One finger moves the picture, then scrolls the page; it clicks when it does not move. Two fingers zoom.
+    const fingers = new Map<number, { x: number; y: number }>();
     let touch: { x: number; y: number; moved: boolean } | null = null; // in screen pixels
     let lastMove = 0;
     let lastDown = { t: 0, count: 0 };
@@ -232,25 +228,39 @@ function useInput(ref: React.RefObject<HTMLCanvasElement | null>, active: boolea
       el.focus();
       el.setPointerCapture?.(e.pointerId);
       lastDown = { t: e.timeStamp, count: e.timeStamp - lastDown.t < 400 ? Math.min(lastDown.count + 1, 3) : 1 };
-      if (e.pointerType === "touch") touch = { x: e.clientX, y: e.clientY, moved: false };
-      else press(e, "down");
+      if (e.pointerType !== "touch") return press(e, "down");
+      fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      touch = fingers.size === 1 ? { x: e.clientX, y: e.clientY, moved: false } : null;
     };
     const move = (e: PointerEvent) => {
-      if (e.timeStamp - lastMove < 30) return;
-      lastMove = e.timeStamp;
-      if (e.pointerType !== "touch") return send({ type: "mouse", ev: "move", ...at(e) });
+      if (e.pointerType !== "touch") {
+        if (e.timeStamp - lastMove < 30) return;
+        lastMove = e.timeStamp;
+        return send({ type: "mouse", ev: "move", ...at(e) });
+      }
+      const was = fingers.get(e.pointerId);
+      if (!was) return;
+      fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (fingers.size === 2) {
+        const other = [...fingers].find(([id]) => id !== e.pointerId)![1];
+        const gap = (p: { x: number; y: number }) => Math.hypot(p.x - other.x, p.y - other.y) || 1;
+        const box = el.parentElement!.getBoundingClientRect();
+        latest.current.pinch(gap({ x: e.clientX, y: e.clientY }) / gap(was), (e.clientX + other.x) / 2 - box.left, (e.clientY + other.y) / 2 - box.top);
+        return;
+      }
       if (!touch) return;
-      // Scroll the page by as much as the finger moved over the picture of it.
-      const zoom = el.width / el.getBoundingClientRect().width;
-      const dx = (touch.x - e.clientX) * zoom;
-      const dy = (touch.y - e.clientY) * zoom;
-      if (!touch.moved && Math.abs(dx) + Math.abs(dy) < 12) return;
-      send({ type: "wheel", dx, dy });
+      const dx = touch.x - e.clientX;
+      const dy = touch.y - e.clientY;
+      if (!touch.moved && Math.abs(dx) + Math.abs(dy) < 8) return;
       touch = { x: e.clientX, y: e.clientY, moved: true };
+      const left = latest.current.pan(dx, dy);
+      const zoom = el.width / el.getBoundingClientRect().width; // page pixels for one screen pixel
+      if (left.dx || left.dy) send({ type: "wheel", dx: left.dx * zoom, dy: left.dy * zoom });
     };
     const up = (e: PointerEvent) => {
       if (e.pointerType !== "touch") return press(e, "up");
-      if (touch && !touch.moved) {
+      fingers.delete(e.pointerId);
+      if (touch && !touch.moved && e.type === "pointerup") {
         press(e, "down");
         press(e, "up");
       }
@@ -262,6 +272,14 @@ function useInput(ref: React.RefObject<HTMLCanvasElement | null>, active: boolea
     };
     const isPaste = (e: KeyboardEvent) => (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v";
     const key = (ev: "down" | "up") => (e: KeyboardEvent) => {
+      if (e.key === "Escape" && e.shiftKey) {
+        e.preventDefault();
+        if (ev === "down") {
+          send({ type: "key", ev: "up", key: "Shift" });
+          latest.current.leave();
+        }
+        return;
+      }
       if (isPaste(e)) return; // the paste event brings this device's own clipboard
       e.preventDefault();
       e.stopPropagation(); // Escape belongs to the page, not to fullscreen
@@ -280,6 +298,7 @@ function useInput(ref: React.RefObject<HTMLCanvasElement | null>, active: boolea
     el.addEventListener("pointerdown", down);
     el.addEventListener("pointermove", move);
     el.addEventListener("pointerup", up);
+    el.addEventListener("pointercancel", up);
     el.addEventListener("wheel", wheel, { passive: false });
     el.addEventListener("keydown", keydown);
     el.addEventListener("keyup", keyup);
@@ -289,6 +308,7 @@ function useInput(ref: React.RefObject<HTMLCanvasElement | null>, active: boolea
       el.removeEventListener("pointerdown", down);
       el.removeEventListener("pointermove", move);
       el.removeEventListener("pointerup", up);
+      el.removeEventListener("pointercancel", up);
       el.removeEventListener("wheel", wheel);
       el.removeEventListener("keydown", keydown);
       el.removeEventListener("keyup", keyup);

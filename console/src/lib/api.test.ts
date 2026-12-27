@@ -133,7 +133,7 @@ describe("api.stop — record_stop and recording saved message", () => {
     const result = await api.stop();
 
     expect(bridge.toolCalls[0]).toMatchObject({ name: "record_stop", handle: HANDLE });
-    expect(result.session).toBe(SESSION);
+    expect(result).toEqual({ session: SESSION, told: true });
     expect(bridge.sentMessages).toHaveLength(1);
     expect(bridge.sentMessages[0]).toBe(`recording saved: ${SESSION}`);
   });

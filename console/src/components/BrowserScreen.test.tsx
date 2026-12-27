@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { BridgeContext, createFakeBridge, type MockBridge } from "@/lib/bridge";
-import { BrowserScreen, HAND_BACK_MESSAGE } from "./BrowserScreen";
+import { BrowserScreen } from "./BrowserScreen";
 
 const VIEWER = "b".repeat(32);
 
@@ -43,8 +43,9 @@ async function open(): Promise<MockBridge> {
   );
   bridge.simulateToolResult({ handle: "a".repeat(32), view: "browser" });
   await waitFor(() => expect(FakeSocket.all).toHaveLength(1));
-  await waitFor(() => expect(screen.getByRole("button", { name: /take over/i })).toBeInTheDocument());
+  await waitFor(() => expect(socket().onmessage).toBeDefined());
   socket().receive({ type: "state", running: true, url: "https://fixture.example/", title: "Fixture" });
+  await waitFor(() => expect(screen.getByRole("button", { name: /take over/i })).toBeInTheDocument());
   return bridge;
 }
 
@@ -62,10 +63,44 @@ describe("BrowserScreen", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: /take over/i })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: /take over/i }));
     expect(socket().sent).toEqual([{ type: "take" }]);
-    control(true, true);
+    control(true, true, "Solve the CAPTCHA");
+    expect(screen.getByText("Solve the CAPTCHA")).toBeInTheDocument(); // still there while they do it
     fireEvent.click(screen.getByRole("button", { name: /hand back/i }));
     expect(socket().sent.at(-1)).toEqual({ type: "hand_back" });
-    expect(bridge.sentMessages).toEqual([HAND_BACK_MESSAGE]);
+    expect(bridge.sentMessages).toEqual([expect.stringMatching(/please continue/)]);
+    control(false, false);
+    expect(screen.getByText("Handed back")).toBeInTheDocument();
+  });
+
+  it("says so when the chat does not get the hand-back message", async () => {
+    const bridge = await open();
+    bridge.sendMessage = () => Promise.reject(new Error("refused"));
+    control(true, true);
+    fireEvent.click(screen.getByRole("button", { name: /hand back/i }));
+    control(false, false);
+    expect(await screen.findByText(/Write to the agent/)).toBeInTheDocument();
+  });
+
+  it("claims nothing about control while the connection is lost", async () => {
+    await open();
+    act(() => socket().onclose?.());
+    expect(screen.getByText(/Reconnecting/)).toBeInTheDocument();
+    expect(screen.queryByText("The agent is browsing")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /take over/i })).not.toBeInTheDocument();
+  });
+
+  it("speaks the chat's language", async () => {
+    const bridge = await open();
+    act(() => bridge.simulateHostContextChanged({ locale: "he-IL" }));
+    expect(screen.getByRole("button", { name: "לקיחת שליטה" })).toBeInTheDocument();
+  });
+
+  it("leaves the picture with Shift+Escape, which the page never sees", async () => {
+    await open();
+    control(true, true);
+    fireEvent.keyDown(screen.getByLabelText("The agent's browser"), { key: "Escape", shiftKey: true });
+    expect(screen.getByRole("button", { name: /hand back/i })).toHaveFocus();
+    expect(socket().sent).not.toContainEqual(expect.objectContaining({ key: "Escape" }));
   });
 
   it("sends keys only while this person has control", async () => {
@@ -90,7 +125,7 @@ describe("BrowserScreen", () => {
   it("sends a phone's text from the keyboard field", async () => {
     await open();
     control(true, true);
-    fireEvent.input(screen.getByLabelText("Type into the browser"), { target: { value: "שלום" } });
+    fireEvent.input(screen.getByLabelText("Type into the page"), { target: { value: "שלום" } });
     expect(socket().sent).toEqual([{ type: "text", text: "שלום" }]);
   });
 

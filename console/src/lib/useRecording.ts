@@ -14,15 +14,10 @@ export interface RecordingState {
   sessionId?: string;
   /** Server's elapsed-ms at the last status sync (reload recovery). */
   seedElapsed: number;
-  /** Local-only convenience fields kept for Toolbar rendering. */
-  name: string;
-  notes: string;
 }
 
 const initial: RecordingState = {
   state: "idle",
-  name: "",
-  notes: "",
   seedElapsed: 0,
 };
 
@@ -43,8 +38,6 @@ export function useRecording() {
         setRec({
           state,
           sessionId: s.session,
-          name: "",
-          notes: "",
           seedElapsed: s.t ?? 0,
         });
       })
@@ -70,25 +63,17 @@ export function useRecording() {
   }, []);
 
   const stop = useCallback(async () => {
-    await api.stop();
+    const saved = await api.stop();
     setRec((r) => ({
       ...r,
       state: "idle",
       sessionId: undefined,
       seedElapsed: 0,
     }));
+    return saved;
   }, []);
 
-  // Local-only helpers kept for Toolbar UI; values are not persisted to the server.
-  const rename = useCallback((name: string) => {
-    setRec((r) => ({ ...r, name }));
-  }, []);
-
-  const setNotes = useCallback((notes: string) => {
-    setRec((r) => ({ ...r, notes }));
-  }, []);
-
-  return { rec, reconnectEpoch, start, stop, rename, setNotes };
+  return { rec, reconnectEpoch, start, stop };
 }
 
 // useElapsed returns a locally-ticked elapsed-ms value while recording.

@@ -10,7 +10,7 @@ import path from "node:path";
 export default defineConfig({
   plugins: [react(), tailwindcss(), viteSingleFile()],
   // Do not copy public/ assets — the console is a single-file MCP App; no
-  // external resources are served or loaded (favicon, tokens.css are unused
+  // external resources are served or loaded (the favicon is unused
   // in production; the host provides theming via the host context).
   publicDir: false,
   resolve: {

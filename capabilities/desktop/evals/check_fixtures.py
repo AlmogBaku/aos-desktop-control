@@ -30,7 +30,6 @@ LAYOUT_FILES = [
     "timeline.md", "steps.jsonl", "events.jsonl", "dom.jsonl",
     "net.jsonl", "nav.jsonl", "meta.json",
 ]
-LAYOUT_DIRS = ["frames"]
 
 
 def tool_cmd(*args: str) -> list[str]:
@@ -100,12 +99,8 @@ def check_happy_path(recs: Path, tmp: Path) -> list[str]:
     for f in LAYOUT_FILES:
         if not (dest / f).exists():
             problems.append(f"happy path: missing {f}")
-    for d in LAYOUT_DIRS:
-        if not (dest / d).is_dir():
-            problems.append(f"happy path: missing dir {d}/")
-    # frames should be present
-    if not list((dest / "frames").iterdir()):
-        problems.append("happy path: frames/ is empty")
+    if (dest / "frames").exists():
+        problems.append("happy path: frames/ was copied; pictures must stay with the recorder")
     try:
         summary = json.loads(out)
         if summary.get("ref") != REF:

@@ -76,26 +76,11 @@ def test_pull_happy_path(tmp_path, monkeypatch, capsys):
     for f in ("timeline.md", "steps.jsonl", "events.jsonl", "dom.jsonl",
               "net.jsonl", "nav.jsonl", "meta.json"):
         assert (dest / f).exists(), f"missing {f}"
-    assert (dest / "frames").is_dir()
-    assert (dest / "frames" / "00000.png").exists()
+    # The pictures can show typed text; they are deleted with the recording, so no copy is made.
+    assert not (dest / "frames").exists()
     summary = json.loads(out)
     assert summary["ref"] == REF
     assert summary["session"] == SESSION
-
-
-def test_pull_include_snapshots_noop(tmp_path, monkeypatch, capsys):
-    """--include-snapshots is a no-op in v0.3 (no ax.jsonl produced)."""
-    recs = tmp_path / "recordings"
-    make_recording(recs, REF, SESSION)
-    dest = tmp_path / "out"
-    monkeypatch.setenv("GUEST_INTERVIEWER_AGENT", AGENT)
-    code, out, err = run_capturing(capsys, "--recordings-dir", str(recs),
-                                   "pull", REF, SESSION, str(dest),
-                                   "--include-snapshots")
-    assert code == 0, err
-    summary = json.loads(out)
-    assert summary["include_snapshots_noop"] is True
-    assert not (dest / "ax.jsonl").exists()
 
 
 # ---------------------------------------------------------------------------
