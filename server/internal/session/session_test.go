@@ -1,0 +1,197 @@
+package session
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"go.uber.org/zap"
+
+	"github.com/AlmogBaku/aos-desktop/server/internal/machine"
+	"github.com/AlmogBaku/aos-desktop/server/internal/machine/machinetest"
+	"github.com/AlmogBaku/aos-desktop/server/internal/recording"
+)
+
+var ctx = context.Background()
+
+func manager(t *testing.T, b *machinetest.Backend, dir string, limit int) *Manager {
+	t.Helper()
+	log := zap.NewNop().Sugar()
+	m, err := New(ctx, Options{
+		Backend: b, Recordings: &recording.Store{Dir: filepath.Join(dir, "rec"), Log: log}, Dir: dir,
+		Max: limit, Idle: 15 * time.Minute, Resume: 7 * 24 * time.Hour, Log: log,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { m.Close(ctx) })
+	return m
+}
+
+func open(t *testing.T, m *Manager, owner, logins, url string) *Session {
+	t.Helper()
+	s, err := m.Create(owner, logins)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Open(ctx, "", url); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func read(ctx context.Context, m *machine.Machine) (map[string]any, error) {
+	return m.Act(ctx, map[string]any{"action": "read"})
+}
+
+func TestOneLimitForEveryone(t *testing.T) {
+	b := &machinetest.Backend{}
+	m := manager(t, b, t.TempDir(), 2)
+	open(t, m, "a", "", "https://one.test/")
+	if _, err := m.Guest("i", "s-aaaaaaaa").Open(ctx, machine.Screen, ""); err != nil {
+		t.Fatal(err)
+	}
+	third, _ := m.Create("b", "")
+	if _, err := third.Open(ctx, "", ""); !errors.Is(err, ErrFull) {
+		t.Fatalf("third: %v, want ErrFull", err)
+	}
+	m.Sweep(ctx, time.Now().Add(16*time.Minute))
+	if b.Count() != 0 {
+		t.Fatalf("%d containers after the idle time, want 0", b.Count())
+	}
+	if _, err := third.Open(ctx, "", ""); err != nil {
+		t.Fatalf("after the others ended: %v", err)
+	}
+}
+
+func TestNameOutlivesContainerAndServer(t *testing.T) {
+	b, dir := &machinetest.Backend{}, t.TempDir()
+	s := open(t, manager(t, b, dir, 2), "a", "", "https://one.test/page")
+	left := b.Last().ID // the server ends without closing it
+	m := manager(t, b, dir, 2)
+	if ids, _ := b.List(ctx); len(ids) != 0 {
+		t.Fatalf("container %s of the earlier run still runs", left)
+	}
+	again, err := m.Find("a", s.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, restarted, err := again.Act(ctx, true, read)
+	if err != nil || !restarted || out != nil {
+		t.Fatalf("an action on the lost page: out=%v restarted=%v err=%v", out, restarted, err)
+	}
+	if got := b.Last().Started().URL; got != "https://one.test/page" {
+		t.Errorf("opened again at %q", got)
+	}
+	if out, restarted, err = again.Act(ctx, true, read); err != nil || restarted || out == nil {
+		t.Errorf("the next action: out=%v restarted=%v err=%v", out, restarted, err)
+	}
+	m.Sweep(ctx, time.Now().Add(time.Hour))
+	m.Sweep(ctx, time.Now().Add(8*24*time.Hour))
+	if _, err := m.Find("a", s.Name()); !errors.Is(err, ErrUnknown) {
+		t.Errorf("after 8 days: %v, want ErrUnknown", err)
+	}
+}
+
+func TestOnlyTheOwnerUsesAName(t *testing.T) {
+	m := manager(t, &machinetest.Backend{}, t.TempDir(), 2)
+	s := open(t, m, "a", "", "")
+	guest := m.Guest("i", "s-aaaaaaaa")
+	for _, x := range [][2]string{{"b", s.Name()}, {"a", "m-00000000"}, {"i", guest.Name()}, {"a", s.Handle()}} {
+		if _, err := m.Find(x[0], x[1]); !errors.Is(err, ErrUnknown) {
+			t.Errorf("%s asks for %s: %v, want ErrUnknown", x[0], x[1], err)
+		}
+	}
+	if len(m.List("b")) != 0 || len(m.List("i")) != 0 {
+		t.Error("another agent's or a guest's session is listed")
+	}
+}
+
+func TestLoginsStayUnderTheirName(t *testing.T) {
+	b, dir := &machinetest.Backend{}, t.TempDir()
+	m := manager(t, b, dir, 4)
+	cookie := func(name, value string) string {
+		return `{"cookies":[{"name":"` + name + `","domain":"x.test","path":"/","value":"` + value + `"}],"origins":[]}`
+	}
+	open(t, m, "a", "", "")
+	b.Last().LogIn(cookie("none", "1"))
+	one := open(t, m, "a", "shopping", "")
+	b.Last().LogIn(cookie("first", "1"))
+	open(t, m, "a", "shopping", "")
+	b.Last().LogIn(cookie("second", "1"))
+	if _, err := one.Open(ctx, machine.Screen, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(b.Last().Started().Storage); !strings.Contains(got, "first") {
+		t.Errorf("the screen started without the login: %s", got)
+	}
+	m.Sweep(ctx, time.Now().Add(time.Hour))
+
+	for _, x := range []struct{ owner, logins, want string }{{"a", "shopping", "first second"}, {"a", "work", ""}, {"a", "", ""}, {"b", "shopping", ""}} {
+		s := open(t, m, x.owner, x.logins, "")
+		got := string(b.Last().Started().Storage)
+		for _, c := range []string{"none", "first", "second"} {
+			if strings.Contains(got, c) != strings.Contains(x.want, c) {
+				t.Errorf("%s/%q starts with %s, want %q", x.owner, x.logins, got, x.want)
+			}
+		}
+		s.Touch()
+		m.Sweep(ctx, time.Now().Add(time.Hour))
+	}
+	files, _ := filepath.Glob(filepath.Join(dir, "logins", "*", "*"))
+	for _, f := range files {
+		if st, _ := os.Stat(f); st.Mode().Perm() != 0o600 {
+			t.Errorf("%s has mode %v", f, st.Mode())
+		}
+	}
+	if _, err := m.Create("a", "../b/shopping"); err == nil {
+		t.Error("a path is taken as a name for logins")
+	}
+}
+
+func TestPersonOrAgentNeverBoth(t *testing.T) {
+	b := &machinetest.Backend{}
+	m := manager(t, b, t.TempDir(), 2)
+	s := open(t, m, "a", "", "https://one.test/")
+	if err := s.Take(ctx); !errors.Is(err, ErrClosed) {
+		t.Errorf("take without a screen: %v, want ErrClosed", err)
+	}
+	if _, err := s.Open(ctx, machine.Screen, ""); err != nil {
+		t.Fatal(err)
+	}
+	free := b.Last().Block()
+	acted, taken := make(chan error, 1), make(chan error, 1)
+	go func() { _, _, err := s.Act(ctx, false, read); acted <- err }()
+	for len(b.Last().Acts()) == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	go func() { taken <- s.Take(ctx) }()
+	for !s.Status().Human {
+		time.Sleep(time.Millisecond)
+	}
+	select {
+	case <-taken:
+		t.Fatal("the person got control while the agent's action still ran")
+	case <-time.After(20 * time.Millisecond):
+	}
+	free()
+	if err := <-acted; !errors.Is(err, ErrHuman) {
+		t.Errorf("the action that was running: %v, want ErrHuman", err)
+	}
+	if err := <-taken; err != nil {
+		t.Error(err)
+	}
+	if _, _, err := s.Act(ctx, false, read); !errors.Is(err, ErrHuman) {
+		t.Errorf("an action while a person has control: %v, want ErrHuman", err)
+	}
+	if err := s.HandBack(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.Act(ctx, false, read); err != nil {
+		t.Errorf("an action after hand back: %v", err)
+	}
+}

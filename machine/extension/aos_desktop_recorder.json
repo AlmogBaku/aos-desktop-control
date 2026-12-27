@@ -1,0 +1,7 @@
+{
+  "name": "aos_desktop_recorder",
+  "description": "Carries messages between the recorder extension and the page helper",
+  "path": "/opt/forward.py",
+  "type": "stdio",
+  "allowed_extensions": ["recorder@aos-desktop.local"]
+}

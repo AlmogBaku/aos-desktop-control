@@ -1,0 +1,355 @@
+// Package view serves a machine's screen to one person's browser: Selkies' page, its live
+// connection, and its files, under an address that nobody can guess and that ends with the view.
+package view
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/gorilla/websocket"
+	"go.uber.org/zap"
+
+	"github.com/AlmogBaku/aos-desktop/server/internal/machine"
+	"github.com/AlmogBaku/aos-desktop/server/internal/session"
+)
+
+const (
+	// unused is how long an address works while no live connection uses it.
+	unused = 60 * time.Second
+	// user is the name Selkies expects beside the machine's secret (machine/service.py).
+	user       = "machine"
+	liveRoute  = "/api/websockets"
+	writeLimit = 10 * time.Second
+	touchEvery = 20 * time.Second
+	maxMessage = 8 << 20 // a picture on the clipboard
+)
+
+var pathRe = regexp.MustCompile(`^/([0-9a-f]{32})(/.*)$`)
+
+// Server answers every live view.
+type Server struct {
+	PublicURL string // the origin the person's browser sees
+	Log       *zap.SugaredLogger
+
+	mu    sync.Mutex
+	views map[string]*view
+}
+
+type view struct {
+	session *session.Session
+	used    time.Time
+	open    int
+}
+
+// Open makes an address for one view of a session.
+func (s *Server) Open(sess *session.Session) string {
+	id := machine.Random(16)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.views == nil {
+		s.views = map[string]*view{}
+	}
+	for k, v := range s.views {
+		if v.expired() {
+			delete(s.views, k)
+		}
+	}
+	s.views[id] = &view{session: sess, used: time.Now()}
+	return s.PublicURL + "/" + id + "/"
+}
+
+func (v *view) expired() bool { return v.open == 0 && time.Since(v.used) > unused }
+
+func (s *Server) find(id string) *view {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v := s.views[id]
+	if v == nil || v.expired() {
+		return nil
+	}
+	v.used = time.Now()
+	return v
+}
+
+func (s *Server) count(v *view, by int) {
+	s.mu.Lock()
+	v.open += by
+	v.used = time.Now()
+	s.mu.Unlock()
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	m := pathRe.FindStringSubmatch(r.URL.Path)
+	if m == nil {
+		http.NotFound(w, r)
+		return
+	}
+	v := s.find(m[1])
+	if v == nil {
+		http.NotFound(w, r)
+		return
+	}
+	screen := v.session.Screen()
+	kind := route(r.Method, m[2])
+	if screen == nil || kind == closed {
+		http.NotFound(w, r)
+		return
+	}
+	// Another site's page may know nothing about this address; if it ever does, its browser says so.
+	if (kind == live || kind == upload) && r.Header.Get("Origin") != s.PublicURL {
+		http.Error(w, "wrong origin", http.StatusForbidden)
+		return
+	}
+	if kind == upload && !v.session.Status().Human {
+		http.Error(w, "take over first", http.StatusForbidden)
+		return
+	}
+	if kind == live {
+		s.relay(w, r, v, screen)
+		return
+	}
+	s.pass(w, r, v.session, screen, m[2], kind)
+}
+
+type kind int
+
+const (
+	closed kind = iota
+	page
+	live
+	upload
+	download
+)
+
+// route names what a request is for. Selkies' addresses for running commands, managing sessions and
+// controlling the desktop are not in it, so they do not exist here.
+func route(method, path string) kind {
+	api, isAPI := strings.CutPrefix(path, "/api/")
+	get, post := method == http.MethodGet, method == http.MethodPost
+	switch {
+	case !isAPI && (get || method == http.MethodHead):
+		return page
+	case !isAPI:
+		return closed
+	case get && path == liveRoute:
+		return live
+	case get && (api == "status" || api == "file-manager/browse"):
+		return page
+	case get && (strings.HasPrefix(api, "files/") || strings.HasPrefix(api, "print/") || api == "file-manager/zip"),
+		get && strings.HasPrefix(api, "file-dialog/") && strings.HasSuffix(api, "/file"):
+		return download
+	case post && (api == "upload" || api == "file-manager/mkdir" || strings.HasPrefix(api, "file-dialog/")):
+		return upload
+	}
+	return closed
+}
+
+func (s *Server) pass(w http.ResponseWriter, r *http.Request, sess *session.Session, m *machine.Machine, path string, k kind) {
+	note := func(name string, size int64) {
+		if rec := sess.Status().Recorder; rec != nil && size > 0 {
+			rec.File(name, size)
+		}
+	}
+	proxy := &httputil.ReverseProxy{
+		Rewrite: func(p *httputil.ProxyRequest) {
+			p.SetURL(&url.URL{Scheme: "http", Host: m.Screen})
+			p.Out.URL.Path, p.Out.URL.RawPath = path, ""
+			p.Out.Host = m.Screen
+			p.Out.Header.Del("Origin") // checked above; Selkies would compare it with its own address
+			p.Out.Header.Del("Cookie")
+			p.Out.SetBasicAuth(user, m.Secret)
+		},
+		ModifyResponse: func(res *http.Response) error {
+			// The chat frames this page, and the address is the only key it needs.
+			res.Header.Del("Content-Security-Policy")
+			res.Header.Del("X-Frame-Options")
+			res.Header.Del("Set-Cookie")
+			res.Header.Del("Www-Authenticate")
+			res.Header.Set("Referrer-Policy", "no-referrer")
+			res.Header.Set("X-Content-Type-Options", "nosniff")
+			if res.StatusCode < 300 {
+				switch k {
+				case upload:
+					note("upload", uploaded(r))
+				case download:
+					note("download", res.ContentLength)
+				}
+			}
+			return nil
+		},
+		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) {
+			http.Error(w, "the browser is closed", http.StatusBadGateway)
+		},
+	}
+	proxy.ServeHTTP(w, r)
+}
+
+// uploaded is a file's size. A large file arrives in slices, and the last one tells.
+func uploaded(r *http.Request) int64 {
+	if r.Header.Get("X-Upload-Offset") == "" {
+		return r.ContentLength
+	}
+	if r.Header.Get("X-Upload-Final") != "1" {
+		return 0
+	}
+	total, _ := strconv.ParseInt(r.Header.Get("X-Upload-Total"), 10, 64)
+	return total
+}
+
+// relay carries one live connection: everything Selkies sends, and from the person only what the
+// filter lets through.
+func (s *Server) relay(w http.ResponseWriter, r *http.Request, v *view, m *machine.Machine) {
+	auth := &http.Request{Header: http.Header{}}
+	auth.SetBasicAuth(user, m.Secret)
+	target := url.URL{Scheme: "ws", Host: m.Screen, Path: liveRoute, RawQuery: r.URL.RawQuery}
+	up, res, err := (&websocket.Dialer{HandshakeTimeout: writeLimit}).DialContext(r.Context(), target.String(), auth.Header)
+	if res != nil {
+		_ = res.Body.Close()
+	}
+	if err != nil {
+		http.Error(w, "the browser is closed", http.StatusBadGateway)
+		return
+	}
+	defer func() { _ = up.Close() }()
+	down, err := (&websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}).Upgrade(w, r, nil) // checked by the caller
+	if err != nil {
+		return
+	}
+	defer func() { _ = down.Close() }()
+	down.SetReadLimit(maxMessage)
+	s.count(v, 1)
+	defer s.count(v, -1)
+
+	p := &person{session: v.session, up: up, size: map[string]string{}}
+	v.session.Touch()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer func() { _ = down.Close() }()
+		for {
+			kind, msg, err := up.ReadMessage()
+			if err != nil {
+				return
+			}
+			_ = down.SetWriteDeadline(time.Now().Add(writeLimit))
+			if down.WriteMessage(kind, msg) != nil {
+				return
+			}
+		}
+	}()
+	go p.watch(done)
+	for {
+		kind, msg, err := down.ReadMessage()
+		if err != nil || p.send(kind, msg) != nil {
+			break
+		}
+	}
+	_ = up.Close()
+	<-done
+}
+
+// person is the sending side of one live connection.
+type person struct {
+	session *session.Session
+	up      *websocket.Conn
+
+	mu     sync.Mutex
+	hidden bool
+	size   map[string]string // the view's size, until the person has control
+}
+
+func (p *person) send(kind int, msg []byte) error {
+	st := p.session.Status()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if kind == websocket.BinaryMessage {
+		if !st.Human || len(msg) == 0 || msg[0] != microphone && msg[0] != camera {
+			return nil
+		}
+		return p.write(kind, msg)
+	}
+	text := string(msg)
+	verb, class := classify(text)
+	switch class {
+	case refused:
+		return nil
+	case resizes:
+		if !st.Human {
+			p.size[verb] = text
+			return nil
+		}
+	case needsControl:
+		if !st.Human {
+			return nil
+		}
+		if st.Recorder != nil {
+			st.Recorder.Input(text)
+		}
+	case passes:
+		switch verb {
+		case "SETTINGS":
+			if !st.Human {
+				msg = standardSize(text)
+			}
+		case "PAGE_HIDDEN":
+			p.hidden = true
+		case "PAGE_SHOWN":
+			p.hidden = false
+		}
+	}
+	return p.write(kind, msg)
+}
+
+// standardSize puts the first size of every screen (machine/service.py) in place of the view's own;
+// without control a view must not change the screen the agent works on.
+func standardSize(text string) []byte {
+	verb, body, _ := strings.Cut(text, ",")
+	settings := map[string]any{}
+	_ = json.Unmarshal([]byte(body), &settings) // settings that do not read are no settings
+	settings["manual_resolution"], settings["scaling_dpi"] = false, 96
+	settings["initialClientWidth"], settings["initialClientHeight"] = 1366, 768
+	out, _ := json.Marshal(settings) // it came from JSON
+	return []byte(verb + "," + string(out))
+}
+
+// write is called with mu held.
+func (p *person) write(kind int, msg []byte) error {
+	_ = p.up.SetWriteDeadline(time.Now().Add(writeLimit))
+	return p.up.WriteMessage(kind, msg)
+}
+
+// watch gives the screen the view's size once the person takes control, and counts watching as use.
+func (p *person) watch(done <-chan struct{}) {
+	check, touch := time.NewTicker(200*time.Millisecond), time.NewTicker(touchEvery)
+	defer check.Stop()
+	defer touch.Stop()
+	for {
+		select {
+		case <-done:
+			return
+		case <-touch.C:
+			p.mu.Lock()
+			hidden := p.hidden
+			p.mu.Unlock()
+			if !hidden {
+				p.session.Touch()
+			}
+		case <-check.C:
+			p.mu.Lock()
+			if len(p.size) > 0 && p.session.Status().Human {
+				for verb, text := range p.size {
+					_ = p.write(websocket.TextMessage, []byte(text))
+					delete(p.size, verb)
+				}
+			}
+			p.mu.Unlock()
+		}
+	}
+}

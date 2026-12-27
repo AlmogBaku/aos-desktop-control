@@ -1,0 +1,37 @@
+version: "2"
+
+linters:
+  default: standard # errcheck, govet, ineffassign, staticcheck, unused
+  enable:
+    - bodyclose
+    - copyloopvar
+    - errorlint
+    - gosec
+    - misspell
+    - modernize
+    - nilerr
+    - noctx
+    - revive
+    - unconvert
+    - unparam
+  settings:
+    gosec:
+      excludes:
+        - G304 # it opens files under folders the operator chose
+        - G306 # recordings are readable by a group on purpose (0640)
+        - G301
+        - G302
+        - G115 # sizes and times that fit
+        - G703 # devmcp writes where its flags say
+        - G706
+    revive:
+      rules:
+        - name: exported
+          disabled: true # a name that says it all needs no comment
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters: [bodyclose, errcheck, gosec, noctx, unparam]
+
+formatters:
+  enable: [gofumpt]

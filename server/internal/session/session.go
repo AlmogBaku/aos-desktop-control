@@ -1,0 +1,397 @@
+// Package session gives a chat its browser. A session has a name that outlives its container: the
+// container ends when nobody uses it, and the next use opens another one at the same address.
+// Either the agent or a person has control, never both.
+package session
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"time"
+
+	"go.uber.org/zap"
+
+	"github.com/AlmogBaku/aos-desktop/server/internal/machine"
+	"github.com/AlmogBaku/aos-desktop/server/internal/recording"
+)
+
+var (
+	// ErrHuman is the one answer an agent gets while a person has control.
+	ErrHuman = errors.New("a person has control of the browser: end your turn now, they will send a message when they hand it back")
+	// ErrUnknown is also the answer for another agent's session.
+	ErrUnknown  = errors.New("unknown name: desktop_list shows yours, and browser_open without a name opens a new one")
+	ErrFull     = errors.New("every browser is in use: try again in a few minutes")
+	ErrNoScreen = errors.New("no screen is open: this browser runs without one, and browser_show opens it on a screen")
+	ErrClosed   = errors.New("the browser is closed")
+	errStopped  = errors.New("the browser stopped by itself: call again to open it at the last address")
+)
+
+// saved is what stays on disk when the container ends.
+type saved struct {
+	Name     string    `json:"name"`   // what the agent calls it
+	Handle   string    `json:"handle"` // what a person's view calls it; the agent's tools do not take it
+	Owner    string    `json:"owner"`
+	Ref      string    `json:"ref,omitempty"` // a guest's; then no agent tool reaches the session
+	Logins   string    `json:"logins,omitempty"`
+	URL      string    `json:"url,omitempty"`
+	LastUsed time.Time `json:"last_used"`
+}
+
+// Session is one name and, while it is in use, one container.
+type Session struct {
+	mgr *Manager
+	log *zap.SugaredLogger
+
+	gate chan struct{} // held by whoever changes the container or acts in it
+
+	mu       sync.Mutex
+	saved    saved
+	m        *machine.Machine
+	mode     machine.Mode
+	starting bool
+	human    bool
+	reason   string
+	rec      *recording.Recorder
+
+	// Both belong to the holder of the gate.
+	carry *machine.State // what the next container starts with, when a switch was cut short
+	base  machine.State  // the saved logins as this session last read or wrote them
+}
+
+// Status is what a person's view shows.
+type Status struct {
+	Name     string
+	Guest    bool
+	Mode     machine.Mode // empty while no container runs
+	Starting bool
+	Human    bool
+	Reason   string
+	Recorder *recording.Recorder
+	URL      string
+	Logins   string
+	LastUsed time.Time
+}
+
+func (s *Session) Status() Status {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st := Status{
+		Name: s.saved.Name, Guest: s.saved.Ref != "", Starting: s.starting, Human: s.human, Reason: s.reason,
+		Recorder: s.rec, URL: s.saved.URL, Logins: s.saved.Logins, LastUsed: s.saved.LastUsed,
+	}
+	if s.m != nil {
+		st.Mode = s.mode
+	}
+	return st
+}
+
+// Name is what the agent calls the session; Handle is what a person's view calls it.
+func (s *Session) Name() string   { return s.saved.Name }
+func (s *Session) Handle() string { return s.saved.Handle }
+
+// Touch counts as use: the idle time starts again.
+func (s *Session) Touch() {
+	s.mu.Lock()
+	s.saved.LastUsed = time.Now()
+	s.mu.Unlock()
+}
+
+// Screen is the running container when it has a screen.
+func (s *Session) Screen() *machine.Machine {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.m == nil || s.mode != machine.Screen {
+		return nil
+	}
+	return s.m
+}
+
+func (s *Session) lock(ctx context.Context) (unlock func(), err error) {
+	select {
+	case s.gate <- struct{}{}:
+		return func() { <-s.gate }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (s *Session) isHuman() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.human
+}
+
+// Open makes sure that a container runs in this mode, or in any mode when it is empty. It reports
+// whether the session had one before and lost it, and with it any typed text.
+func (s *Session) Open(ctx context.Context, mode machine.Mode, url string) (restarted bool, err error) {
+	unlock, err := s.lock(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer unlock()
+	// Whoever hangs up does not leave a container half started.
+	return s.run(context.WithoutCancel(ctx), mode, url)
+}
+
+// run is called with the gate held.
+func (s *Session) run(ctx context.Context, mode machine.Mode, url string) (restarted bool, err error) {
+	s.Touch()
+	s.mu.Lock()
+	old, oldMode, lost := s.m, s.mode, s.saved.URL != ""
+	s.mu.Unlock()
+	if old != nil && (mode == "" || mode == oldMode) {
+		return false, nil
+	}
+	if mode == "" {
+		mode = machine.Headless
+	}
+	if old == nil {
+		if err := s.mgr.reserve(); err != nil {
+			return false, err
+		}
+	} else { // the new container takes the old one's place, with everything but the typed text
+		state, err := old.State(ctx)
+		if err != nil {
+			s.drop(ctx)
+			return false, errStopped
+		}
+		s.carry, lost = &state, false
+	}
+	s.mu.Lock()
+	s.starting = true
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.starting = false
+		s.mu.Unlock()
+	}()
+	if old != nil {
+		s.stop(ctx, old)
+	}
+	state, err := s.startState()
+	if err != nil {
+		s.mgr.release()
+		return false, err
+	}
+	if url != "" {
+		state.URL = url
+	}
+	m, err := s.mgr.Backend.Start(ctx, s.saved.Name, mode)
+	if err == nil {
+		if err = m.Open(ctx, mode, state); err != nil {
+			err = errors.Join(err, s.mgr.Backend.Stop(ctx, m.ID))
+		}
+	}
+	if err != nil {
+		s.mgr.release()
+		s.log.Warnw("a browser did not start", "mode", mode, "error", err)
+		return false, errors.New("the browser did not start: try again")
+	}
+	s.carry = nil
+	s.mu.Lock()
+	s.m, s.mode, s.saved.URL, s.saved.LastUsed = m, mode, state.URL, time.Now()
+	s.mu.Unlock()
+	s.keep()
+	s.log.Infow("browser started", "mode", mode, "restarted", lost)
+	return lost, nil
+}
+
+func (s *Session) startState() (machine.State, error) {
+	if s.carry != nil {
+		return *s.carry, nil
+	}
+	var state machine.State
+	if s.saved.Logins != "" {
+		var err error
+		if state, err = s.mgr.logins.load(s.saved.Owner, s.saved.Logins); err != nil {
+			return state, err
+		}
+		s.base = state
+	}
+	s.mu.Lock()
+	state.URL = s.saved.URL
+	s.mu.Unlock()
+	return state, nil
+}
+
+// Act runs one agent action. A session without a container gets one first; restarted then says that
+// the typed text is lost, and an action that names something on the old page is not run.
+func (s *Session) Act(ctx context.Context, needsPage bool, do func(context.Context, *machine.Machine) (map[string]any, error)) (out map[string]any, restarted bool, err error) {
+	unlock, err := s.lock(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	defer unlock()
+	if s.isHuman() {
+		return nil, false, ErrHuman
+	}
+	// A caller that hangs up does not stop the browser, so the action keeps the gate until it ends.
+	ctx = context.WithoutCancel(ctx)
+	if restarted, err = s.run(ctx, "", ""); err != nil || restarted && needsPage {
+		return nil, restarted, err
+	}
+	out, err = do(ctx, s.m)
+	if errors.Is(err, machine.ErrGone) {
+		s.drop(ctx)
+		return nil, false, errStopped
+	}
+	s.Touch()
+	if s.isHuman() { // a person took over meanwhile: this result is not the agent's any more
+		return nil, false, ErrHuman
+	}
+	if url, ok := out["url"].(string); ok && url != "" {
+		s.mu.Lock()
+		s.saved.URL = url
+		s.mu.Unlock()
+	}
+	return out, restarted, err
+}
+
+// Ask keeps what the agent needs a person for; their view shows it.
+func (s *Session) Ask(reason string) {
+	s.mu.Lock()
+	s.reason = reason
+	s.mu.Unlock()
+}
+
+// Take gives control to the person. It returns when the agent's running action has ended, so
+// nothing of the agent's follows the person's first input.
+func (s *Session) Take(ctx context.Context) error {
+	if s.Screen() == nil {
+		return ErrClosed
+	}
+	s.mu.Lock()
+	s.human = true
+	s.mu.Unlock()
+	unlock, err := s.lock(ctx)
+	if err != nil {
+		return err
+	}
+	unlock()
+	s.Touch()
+	return nil
+}
+
+// HandBack returns control to the agent, and saves the logins the person may just have made.
+func (s *Session) HandBack(ctx context.Context) error {
+	if s.saved.Ref != "" {
+		return errors.New("this desktop has no agent to hand it to")
+	}
+	unlock, err := s.lock(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	s.mu.Lock()
+	s.human, s.reason = false, ""
+	m := s.m
+	s.mu.Unlock()
+	if m == nil {
+		return nil
+	}
+	s.saveLogins(context.WithoutCancel(ctx), m)
+	return nil
+}
+
+func (s *Session) saveLogins(ctx context.Context, m *machine.Machine) {
+	state, err := m.State(ctx)
+	if err != nil {
+		s.log.Warnw("the browser's state was not read", "error", err)
+		return
+	}
+	s.mu.Lock()
+	if state.URL != "" {
+		s.saved.URL = state.URL
+	}
+	s.mu.Unlock()
+	if s.saved.Logins == "" {
+		return
+	}
+	if err := s.mgr.logins.save(s.saved.Owner, s.saved.Logins, s.base, state); err != nil {
+		s.log.Warnw("logins were not saved", "error", err)
+		return
+	}
+	s.base = state
+}
+
+// close ends the container and keeps the name. It is called with the gate held.
+func (s *Session) close(ctx context.Context) {
+	s.mu.Lock()
+	m := s.m
+	s.mu.Unlock()
+	if m == nil {
+		return
+	}
+	s.saveLogins(ctx, m)
+	s.stop(ctx, m)
+	s.mgr.release()
+	s.keep()
+	s.log.Infow("browser closed")
+}
+
+// drop forgets a container that no longer answers. It is called with the gate held.
+func (s *Session) drop(ctx context.Context) {
+	s.mu.Lock()
+	m := s.m
+	s.mu.Unlock()
+	if m == nil {
+		return
+	}
+	s.log.Warnw("a browser stopped by itself")
+	s.stop(ctx, m)
+	s.mgr.release()
+	s.keep()
+}
+
+func (s *Session) stop(ctx context.Context, m *machine.Machine) {
+	s.StopRecording()
+	s.mu.Lock()
+	s.m = nil
+	s.human, s.reason = s.saved.Ref != "", "" // a guest's desktop is always the guest's
+	s.mu.Unlock()
+	if err := s.mgr.Backend.Stop(ctx, m.ID); err != nil {
+		s.log.Warnw("a container stays", "error", err)
+	}
+}
+
+func (s *Session) keep() {
+	s.mu.Lock()
+	rec := s.saved
+	s.mu.Unlock()
+	s.mgr.write(rec)
+}
+
+// Record starts a recording of what the person does.
+func (s *Session) Record() (*recording.Recorder, error) {
+	m := s.Screen()
+	if m == nil {
+		return nil, ErrClosed
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.rec != nil {
+		return s.rec, nil
+	}
+	ref := s.saved.Ref
+	if ref == "" {
+		ref = s.saved.Name
+	}
+	rec, err := s.mgr.Recordings.Start(m, s.saved.Owner, ref)
+	if err != nil {
+		return nil, err
+	}
+	s.rec = rec
+	return rec, nil
+}
+
+// StopRecording ends the open recording, if there is one, and returns it.
+func (s *Session) StopRecording() *recording.Recorder {
+	s.mu.Lock()
+	rec := s.rec
+	s.rec = nil
+	s.mu.Unlock()
+	if rec != nil {
+		rec.Stop()
+	}
+	return rec
+}

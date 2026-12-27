@@ -1,0 +1,454 @@
+package mcpsrv
+
+import (
+	"context"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/AlmogBaku/aos-desktop/server/internal/callers"
+	"github.com/AlmogBaku/aos-desktop/server/internal/machine"
+	"github.com/AlmogBaku/aos-desktop/server/internal/recording"
+	"github.com/AlmogBaku/aos-desktop/server/internal/session"
+)
+
+const restarted = "This browser was closed after it was not used for a while. A new one is open at the last address; text typed before is lost."
+
+// Every tool that works in an open browser takes its name.
+type named struct {
+	Name string `json:"name" jsonschema:"the browser's name, from the tool that opened it"`
+}
+
+func (n named) name() string { return n.Name }
+
+type (
+	// opening opens a new browser when it has no name.
+	opening struct {
+		Name   string `json:"name,omitempty" jsonschema:"an open browser's name; leave out for a new one"`
+		URL    string `json:"url,omitempty" jsonschema:"http or https address to open; leave out to stay on the page"`
+		Logins string `json:"logins,omitempty" jsonschema:"for a new browser: the name of a saved set of logins, such as shopping; browsers with the same name share it, and without a name nothing is saved"`
+	}
+	askIn struct {
+		opening
+		Reason string `json:"reason" jsonschema:"one short sentence: what the person must do"`
+	}
+	refIn struct {
+		named
+		Ref string `json:"ref" jsonschema:"the element's ref from browser_read, for example e12"`
+	}
+	typeIn struct {
+		named
+		Ref    string `json:"ref" jsonschema:"the field's ref from browser_read"`
+		Text   string `json:"text" jsonschema:"the new content; it replaces what the field holds"`
+		Submit bool   `json:"submit,omitempty" jsonschema:"press Enter afterwards"`
+	}
+	keyIn struct {
+		named
+		Key string `json:"key" jsonschema:"a key or combination, for example Enter, Escape, Control+a"`
+	}
+	selectIn struct {
+		named
+		Ref    string   `json:"ref" jsonschema:"the list's ref from browser_read"`
+		Values []string `json:"values" jsonschema:"the options to choose, by value or by label"`
+	}
+	scrollIn struct {
+		named
+		Direction string `json:"direction" jsonschema:"up or down"`
+	}
+	tabsIn struct {
+		named
+		Do    string `json:"do" jsonschema:"list, switch or close"`
+		Index *int   `json:"index,omitempty" jsonschema:"the tab's index, for switch and close"`
+	}
+	step struct {
+		Action          string `json:"action" jsonschema:"left_click, right_click, middle_click, double_click, triple_click, mouse_move, left_click_drag, left_mouse_down, left_mouse_up, type, key, hold_key, scroll or wait"`
+		Coordinate      []int  `json:"coordinate,omitempty" jsonschema:"x and y in the last screenshot"`
+		StartCoordinate []int  `json:"start_coordinate,omitempty" jsonschema:"where a drag begins"`
+		Text            string `json:"text,omitempty" jsonschema:"the text to type, or the key or combination such as ctrl+a"`
+		ScrollDirection string `json:"scroll_direction,omitempty" jsonschema:"up, down, left or right"`
+		ScrollAmount    int    `json:"scroll_amount,omitempty" jsonschema:"wheel clicks"`
+		Duration        int    `json:"duration,omitempty" jsonschema:"seconds, for hold_key and wait"`
+	}
+	stepsIn struct {
+		named
+		Steps []step `json:"steps" jsonschema:"at most 20, run in order until one fails"`
+	}
+	readIn struct {
+		Name      string `json:"name,omitempty" jsonschema:"only recordings of this browser"`
+		Recording string `json:"recording,omitempty" jsonschema:"one recording from the list, to read its steps"`
+		Picture   string `json:"picture,omitempty" jsonschema:"one screenshot of that recording, for example 000003.png"`
+	}
+	noIn struct{}
+
+	viewOut struct {
+		Handle string `json:"handle"`
+		Name   string `json:"name"`
+	}
+)
+
+var steps = map[string]bool{
+	"left_click": true, "right_click": true, "middle_click": true, "double_click": true, "triple_click": true,
+	"mouse_move": true, "left_click_drag": true, "left_mouse_down": true, "left_mouse_up": true, "type": true, "key": true,
+	"hold_key": true, "scroll": true, "wait": true,
+}
+
+const (
+	maxSteps = 20
+	maxWait  = 10 // seconds
+)
+
+// open finds or makes the caller's browser and opens it in this mode.
+func (in opening) open(ctx context.Context, o Options, owner string, mode machine.Mode) (*session.Session, string, error) {
+	if in.URL != "" && !strings.HasPrefix(in.URL, "http://") && !strings.HasPrefix(in.URL, "https://") {
+		return nil, "", errors.New("url must start with http:// or https://")
+	}
+	if in.Name == "" {
+		sess, err := o.Sessions.Create(owner, in.Logins)
+		if err != nil {
+			return nil, "", err
+		}
+		if _, err := sess.Open(ctx, mode, in.URL); err != nil {
+			o.Sessions.Forget(sess)
+			return nil, "", err
+		}
+		return sess, "", nil
+	}
+	sess, err := o.Sessions.Find(owner, in.Name)
+	if err != nil {
+		return nil, "", err
+	}
+	st := sess.Status()
+	if in.Logins != "" && in.Logins != st.Logins {
+		return nil, "", errors.New("logins are chosen when a browser is first opened: leave name out to open a new one")
+	}
+	if st.Human && in.URL != "" {
+		return nil, "", session.ErrHuman
+	}
+	lost, err := sess.Open(ctx, mode, "")
+	if err != nil {
+		return nil, "", err
+	}
+	note := ""
+	switch {
+	case lost:
+		note = restarted
+	case st.Mode != "" && mode != "" && st.Mode != mode:
+		note = "The page was loaded again on the screen; text typed before is lost."
+	}
+	if in.URL != "" {
+		if _, _, err := sess.Act(ctx, false, browser("open", map[string]any{"url": in.URL})); err != nil {
+			return nil, "", err
+		}
+	}
+	return sess, note, nil
+}
+
+func browser(action string, args map[string]any) func(context.Context, *machine.Machine) (map[string]any, error) {
+	return func(ctx context.Context, m *machine.Machine) (map[string]any, error) {
+		args["action"] = action
+		return m.Act(ctx, args)
+	}
+}
+
+func addAgentTools(s *mcp.Server, o Options) {
+	mcp.AddTool(s, &mcp.Tool{Name: "browser_open", Description: "Open a browser without a screen, or another page in one that is open. The answer has its name, which every other tool takes."},
+		func(ctx context.Context, req *mcp.CallToolRequest, in opening) (*mcp.CallToolResult, any, error) {
+			owner, err := caller(req, callers.Agent)
+			if err != nil {
+				return nil, nil, err
+			}
+			sess, note, err := in.open(ctx, o, owner, "")
+			if err != nil {
+				return nil, nil, err
+			}
+			out, _, err := sess.Act(ctx, false, browser("tabs", map[string]any{}))
+			if err != nil {
+				return nil, nil, err
+			}
+			delete(out, "tabs")
+			return answer(out, "name: "+sess.Name(), note), nil, nil
+		})
+
+	act(s, o, "browser_read", "Read the current page as text. Every element you can use has a ref, such as [ref=e12]. Password values are hidden.",
+		false, func(named) map[string]any { return map[string]any{} })
+	act(s, o, "browser_click", "Click an element.",
+		true, func(in refIn) map[string]any { return map[string]any{"ref": in.Ref} })
+	act(s, o, "browser_type", "Type text into a field.",
+		true, func(in typeIn) map[string]any {
+			return map[string]any{"ref": in.Ref, "text": in.Text, "submit": in.Submit}
+		})
+	act(s, o, "browser_key", "Press a key.",
+		true, func(in keyIn) map[string]any { return map[string]any{"key": in.Key} })
+	act(s, o, "browser_select", "Choose options in a drop-down list.",
+		true, func(in selectIn) map[string]any { return map[string]any{"ref": in.Ref, "values": in.Values} })
+	act(s, o, "browser_scroll", "Scroll the page by most of a screen.",
+		true, func(in scrollIn) map[string]any { return map[string]any{"direction": in.Direction} })
+	act(s, o, "browser_tabs", "List, switch or close tabs. A new tab becomes the current one by itself.",
+		true, func(in tabsIn) map[string]any { return map[string]any{"do": in.Do, "index": in.Index} })
+	act(s, o, "browser_screenshot", "Take a picture of the current page.",
+		false, func(named) map[string]any { return map[string]any{} })
+
+	opens(s, o, "browser_show", "Show the person a browser live in the chat, on a screen that they can take over. A browser without a screen gets one, with the same logins and page.",
+		func(in opening) (opening, string, error) { return in, "", nil })
+	opens(s, o, "ask_human", "Ask the person to do something in the browser, such as a CAPTCHA, a login, a code or a payment. It shows the browser as browser_show does. Then end your turn: they send a message when they are done.",
+		func(in askIn) (opening, string, error) {
+			reason := strings.TrimSpace(in.Reason)
+			if reason == "" || len(reason) > 500 {
+				return in.opening, "", errors.New("reason must be one short sentence")
+			}
+			return in.opening, reason, nil
+		})
+
+	mcp.AddTool(s, &mcp.Tool{Name: "go_headless", Description: "Close a browser's screen and go on without one, with the same logins and page."},
+		func(ctx context.Context, req *mcp.CallToolRequest, in named) (*mcp.CallToolResult, any, error) {
+			sess, err := own(o, req, in)
+			if err != nil {
+				return nil, nil, err
+			}
+			if sess.Status().Human {
+				return nil, nil, session.ErrHuman
+			}
+			if _, err := sess.Open(ctx, machine.Headless, ""); err != nil {
+				return nil, nil, err
+			}
+			return text("The browser goes on without a screen. The page was loaded again: read it before you use a ref."), nil, nil
+		})
+
+	mcp.AddTool(s, &mcp.Tool{Name: "desktop_look", Description: "Take a picture of a browser's whole screen, with its toolbar and dialogs. The browser must be on a screen (browser_show)."},
+		func(ctx context.Context, req *mcp.CallToolRequest, in named) (*mcp.CallToolResult, any, error) {
+			return onScreen(ctx, o, req, in, nil)
+		})
+	mcp.AddTool(s, &mcp.Tool{Name: "desktop_act", Description: "Use the mouse and the keyboard on a browser's screen, for what the browser tools cannot reach, such as a drawing, a drag or a dialog. The answer is a picture of the screen afterwards. The browser must be on a screen (browser_show)."},
+		func(ctx context.Context, req *mcp.CallToolRequest, in stepsIn) (*mcp.CallToolResult, any, error) {
+			if len(in.Steps) == 0 || len(in.Steps) > maxSteps {
+				return nil, nil, fmt.Errorf("steps must hold 1 to %d steps", maxSteps)
+			}
+			for i, st := range in.Steps {
+				if !steps[st.Action] || st.Duration > maxWait {
+					return nil, nil, fmt.Errorf("step %d: unknown action %q, or longer than %d seconds", i+1, st.Action, maxWait)
+				}
+			}
+			return onScreen(ctx, o, req, in.named, in.Steps)
+		})
+
+	mcp.AddTool(s, &mcp.Tool{Name: "desktop_list", Description: "List your browsers: their names, whether they are open, and their page."},
+		func(_ context.Context, req *mcp.CallToolRequest, _ noIn) (*mcp.CallToolResult, any, error) {
+			owner, err := caller(req, callers.Agent)
+			if err != nil {
+				return nil, nil, err
+			}
+			lines := []string{}
+			for _, st := range o.Sessions.List(owner) {
+				state := string(st.Mode)
+				if state == "" {
+					state = "closed, opens again when used"
+				}
+				line := fmt.Sprintf("%s: %s, %s", st.Name, state, st.URL)
+				if st.Logins != "" {
+					line += ", logins " + st.Logins
+				}
+				if st.Human {
+					line += ", a person has control"
+				}
+				lines = append(lines, line+", last used "+st.LastUsed.Format("2006-01-02 15:04"))
+			}
+			if len(lines) == 0 {
+				lines = []string{"You have no browsers."}
+			}
+			return text(strings.Join(lines, "\n")), nil, nil
+		})
+
+	mcp.AddTool(s, &mcp.Tool{Name: "recording_read", Description: "Read what a person recorded in your browsers. Without a recording it lists them; with one it gives the steps, what they said, and the names of the pictures."},
+		func(_ context.Context, req *mcp.CallToolRequest, in readIn) (*mcp.CallToolResult, any, error) {
+			owner, err := caller(req, callers.Agent)
+			if err != nil {
+				return nil, nil, err
+			}
+			res, err := readRecording(o.Recordings, owner, in)
+			return res, nil, err
+		})
+}
+
+func readRecording(store *recording.Store, owner string, in readIn) (*mcp.CallToolResult, error) {
+	if in.Recording == "" {
+		lines := []string{}
+		for _, r := range store.List(owner, in.Name) {
+			state := "ended " + r.Ended
+			if r.Ended == "" {
+				state = "still open"
+			}
+			lines = append(lines, fmt.Sprintf("%s: started %s, %s", r.ID, r.Started, state))
+		}
+		if len(lines) == 0 {
+			return text("Nothing was recorded."), nil
+		}
+		return text(strings.Join(lines, "\n")), nil
+	}
+	if in.Picture != "" {
+		png, err := store.Picture(owner, in.Recording, in.Picture)
+		if err != nil {
+			return nil, err
+		}
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.ImageContent{Data: png, MIMEType: "image/png"}}}, nil
+	}
+	timeline, frames, err := store.Read(owner, in.Recording)
+	if err != nil {
+		return nil, err
+	}
+	return text(timeline + "\nPictures: " + strings.Join(frames, " ")), nil
+}
+
+// own is the caller's session with this name.
+func own(o Options, req *mcp.CallToolRequest, in interface{ name() string }) (*session.Session, error) {
+	owner, err := caller(req, callers.Agent)
+	if err != nil {
+		return nil, err
+	}
+	return o.Sessions.Find(owner, in.name())
+}
+
+// act adds a tool for one browser action. needsPage: it means something only on the page the agent
+// last read.
+func act[In interface{ name() string }](s *mcp.Server, o Options, tool, desc string, needsPage bool, args func(In) map[string]any) {
+	mcp.AddTool(s, &mcp.Tool{Name: tool, Description: desc},
+		func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
+			sess, err := own(o, req, in)
+			if err != nil {
+				return nil, nil, err
+			}
+			out, lost, err := sess.Act(ctx, needsPage, browser(strings.TrimPrefix(tool, "browser_"), args(in)))
+			if err != nil {
+				return nil, nil, err
+			}
+			note := ""
+			if lost {
+				note = restarted
+				if needsPage {
+					note += " Nothing was done: read the page again first."
+				}
+			}
+			return answer(out, note), nil, nil
+		})
+}
+
+// opens adds a tool that shows a browser to the person. ask gives the reason, when there is one.
+func opens[In any](s *mcp.Server, o Options, tool, desc string, ask func(In) (opening, string, error)) {
+	mcp.AddTool(s, &mcp.Tool{Name: tool, Description: desc, Meta: opensView("model")},
+		func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, viewOut, error) {
+			owner, err := caller(req, callers.Agent)
+			if err != nil {
+				return nil, viewOut{}, err
+			}
+			open, reason, err := ask(in)
+			if err != nil {
+				return nil, viewOut{}, err
+			}
+			sess, note, err := open.open(ctx, o, owner, machine.Screen)
+			if err != nil {
+				return nil, viewOut{}, err
+			}
+			say := "The live view is open in the chat."
+			if reason != "" {
+				sess.Ask(reason)
+				say = "The person was asked. End your turn now. They send a message when they are done."
+			}
+			return answer(nil, "name: "+sess.Name(), note, say), viewOut{Handle: sess.Handle(), Name: sess.Name()}, nil
+		})
+}
+
+// onScreen runs steps on the screen and answers with a picture of it.
+func onScreen(ctx context.Context, o Options, req *mcp.CallToolRequest, in named, todo []step) (*mcp.CallToolResult, any, error) {
+	sess, err := own(o, req, in)
+	if err != nil {
+		return nil, nil, err
+	}
+	if sess.Screen() == nil {
+		return nil, nil, session.ErrNoScreen
+	}
+	failed := ""
+	out, lost, err := sess.Act(ctx, true, func(ctx context.Context, m *machine.Machine) (map[string]any, error) {
+		for i, st := range todo {
+			if _, err := m.Use(ctx, st.args()); err != nil {
+				if errors.Is(err, machine.ErrGone) {
+					return nil, err
+				}
+				failed = fmt.Sprintf("Step %d (%s) failed: %v. The steps after it did not run.", i+1, st.Action, err)
+				break
+			}
+		}
+		return m.Use(ctx, map[string]any{"action": "screenshot"})
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	if lost { // it closed just now, and the new one has no screen
+		return nil, nil, session.ErrNoScreen
+	}
+	data, _ := out["data"].(string)
+	png, err := base64.StdEncoding.DecodeString(data)
+	if err != nil {
+		return nil, nil, errors.New("the screen gave no picture")
+	}
+	res := &mcp.CallToolResult{}
+	if failed != "" {
+		res.Content = append(res.Content, &mcp.TextContent{Text: failed})
+	}
+	res.Content = append(res.Content, &mcp.ImageContent{Data: png, MIMEType: "image/png"})
+	return res, nil, nil
+}
+
+func (s step) args() map[string]any {
+	a := map[string]any{"action": s.Action}
+	if len(s.Coordinate) == 2 {
+		a["coordinate"] = s.Coordinate
+	}
+	if len(s.StartCoordinate) == 2 {
+		a["start_coordinate"] = s.StartCoordinate
+	}
+	if s.Text != "" {
+		a["text"] = s.Text
+	}
+	if s.ScrollDirection != "" {
+		a["scroll_direction"], a["scroll_amount"] = s.ScrollDirection, max(s.ScrollAmount, 1)
+	}
+	if s.Duration > 0 {
+		a["duration"] = s.Duration
+	}
+	return a
+}
+
+// answer puts the notes first, then where the browser is and what it shows.
+func answer(out map[string]any, notes ...string) *mcp.CallToolResult {
+	var parts []string
+	for _, n := range notes {
+		if n != "" {
+			parts = append(parts, n)
+		}
+	}
+	if out != nil {
+		parts = append(parts, fmt.Sprintf("%v\n%v", out["url"], out["title"]))
+		tabs, _ := out["tabs"].([]any)
+		for _, t := range tabs {
+			if m, ok := t.(map[string]any); ok {
+				line := fmt.Sprintf("tab %v: %v", m["index"], m["url"])
+				if m["active"] == true {
+					line += " (current)"
+				}
+				parts = append(parts, line)
+			}
+		}
+		if page, ok := out["text"].(string); ok {
+			parts = append(parts, "", page)
+		}
+	}
+	res := text(strings.Join(parts, "\n"))
+	if img, ok := out["image"].(string); ok {
+		if raw, err := base64.StdEncoding.DecodeString(img); err == nil {
+			res.Content = append(res.Content, &mcp.ImageContent{Data: raw, MIMEType: "image/jpeg"})
+		}
+	}
+	return res
+}

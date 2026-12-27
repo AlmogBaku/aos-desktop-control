@@ -1,0 +1,438 @@
+"""What runs inside a machine: the browser, and in screen mode the display, sound and Selkies.
+
+Every request carries "Authorization: Bearer <MACHINE_SECRET>"; a page in this browser has no way to know it.
+
+GET  /health   answers once this service runs
+POST /start    {"state": ..., "url": ...} -> {"url", "title"}: starts the browser with a saved state
+GET  /state    -> the state to start another machine with: identity, cookies, site storage, address
+POST /act      {"action": ..., ...} -> {"url", "title", ...} or {"error": "..."}
+GET  /records  WebSocket to the recorder extension: commands in, records out
+
+Who may act is the server's decision, not this file's. Input and page content are never logged.
+"""
+
+import asyncio
+import base64
+import hmac
+import json
+import os
+import re
+import traceback
+from pathlib import Path
+
+from aiohttp import WSMsgType, web
+from camoucat.async_api import AsyncCamoucat
+from camoucat import utils as camoucat
+from playwright.async_api import Error as PlaywrightError
+
+SECRET = os.environ.pop("MACHINE_SECRET", "")  # popped: nothing started from here may inherit it
+SCREEN = os.environ.get("MACHINE_MODE") == "screen"
+FEATURES = set(os.environ.get("MACHINE_FEATURES", "").split(","))
+WORK = Path("/tmp/home")
+DOWNLOADS = WORK / "Downloads"
+TOOLS = Path("/opt/venv/libexec/selkies")
+SIZE = (1366, 768)
+INPUT_TIMEOUT_MS = 8_000
+LOAD_TIMEOUT_MS = 15_000
+MAX_SNAPSHOT = 40_000
+SECRET_FIELDS = 'input[type=password], input[autocomplete*="password"], input[autocomplete="one-time-code"]'
+
+
+# A machine has no graphics card. The launcher would find that out by starting a browser, which takes 5 s.
+camoucat.host_gpu = lambda *_: ("Mesa/X.org", "llvmpipe, or similar")
+
+
+class Refused(Exception):
+    """A problem the agent can act on; its text goes back to the agent."""
+
+
+def mask(snapshot: str, secrets: list[str]) -> str:
+    """Hide the values of secret fields: any snapshot line whose value is exactly one of them."""
+    values = {" ".join(s.split()) for s in secrets if s.strip()}
+    if not values:
+        return snapshot
+    values |= {json.dumps(v, ensure_ascii=False) for v in values} | {"'" + v.replace("'", "''") + "'" for v in values}
+
+    def line(text: str) -> str:
+        for cut in re.finditer(": ", text):
+            if " ".join(text[cut.end():].split()) in values:
+                return text[: cut.end()] + "••••"
+        return text
+
+    return "\n".join(line(t) for t in snapshot.split("\n"))
+
+
+def unpinned(env: dict) -> dict:
+    """The identity without its window size: on a screen the window follows the person's view."""
+    parts = sorted((k for k in env if k.startswith("CAMOU_CONFIG_")), key=lambda k: int(k.rsplit("_", 1)[1]))
+    config = json.loads("".join(env[k] for k in parts))
+    config = {k: v for k, v in config.items() if not k.startswith(("window.outer", "window.inner", "window.screen"))}
+    return {**{k: v for k, v in env.items() if k not in parts}, "CAMOU_CONFIG_1": json.dumps(config)}
+
+
+class Screen:
+    """The display, sound and Selkies. If one of them ends, the machine ends."""
+
+    ENV = {
+        "DISPLAY": ":1",
+        "PULSE_SERVER": f"unix:{WORK}/pulse",
+        "XDG_RUNTIME_DIR": str(WORK / "run"),
+        "HOME": str(WORK),  # the real one is read-only
+        "CUPS_SERVER": str(WORK / "run/selkies-cups/cups.sock"),
+    }
+
+    async def _run(self, *cmd, env=None):
+        proc = await asyncio.create_subprocess_exec(*map(str, cmd), env={**os.environ, **self.ENV, **(env or {})})
+        TASKS.spawn(self._watch(proc, Path(cmd[0]).name))
+
+    async def _watch(self, proc, name):
+        code = await proc.wait()
+        print(f"{name} ended ({code})")
+        os._exit(1)
+
+    async def _ready(self, path: Path):
+        for _ in range(500):
+            if path.exists():
+                return
+            await asyncio.sleep(0.01)
+        raise RuntimeError(f"{path.name} did not appear")
+
+    async def start(self):
+        (WORK / "run").mkdir(mode=0o700)
+        # Larger than the first size, so that the screen can follow the person's window.
+        await self._run(TOOLS / "Xvfb", ":1", "-screen", "0", "2560x1600x24", "-nolisten", "tcp", "+extension", "RANDR")
+        await self._ready(Path("/tmp/.X11-unix/X1"))
+        if "sound" in FEATURES:
+            await self._run(
+                TOOLS / "pulseaudio", "-n", "--daemonize=no", "--exit-idle-time=-1", "--log-level=error",
+                "-p", "/opt/venv/lib/selkies/pulse/modules",
+                "-L", f"module-native-protocol-unix socket={WORK}/pulse auth-anonymous=1",
+                "-L", "module-null-sink sink_name=output",
+            )  # fmt: skip
+            await self._ready(WORK / "pulse")
+        size = await asyncio.create_subprocess_exec("selkies", "resize", "%dx%d" % SIZE, env={**os.environ, **self.ENV})
+        await size.wait()
+        on = lambda name: str(name in FEATURES).lower()  # noqa: E731
+        await self._run(
+            "selkies", "--addr=0.0.0.0", "--port=8080", "--enable-https=false", "--mode=websockets", "--enable-dual-mode=false",
+            "--use-cpu=true", "--encoder=h264enc", "--framerate=30",
+            # The browser always fills the screen; there are no menus or shortcuts to anything else.
+            "--wm=true", "--wm-maximize=locked", "--wm-decorations=false", "--wm-menus=false", "--wm-keybinds=false",
+            "--color-scheme=light",
+            f"--audio-enabled={on('sound')}", f"--microphone-enabled={on('microphone')}", "--microphone-on-start=false",
+            f"--webcam-enabled={on('camera')}", "--webcam-on-start=false", f"--enable-clipboard={on('clipboard')}",
+            f"--file-transfers={'upload,download' if 'files' in FEATURES else 'none'}", f"--file-manager-path={DOWNLOADS}",
+            f"--printing-enabled={on('printing')}", "--resize-min-short-side=720", "--gamepad-enabled=false", "--command-enabled=false", "--enable-sharing=false",
+            "--ui-show-logo=false", "--ui-sidebar-show-apps=false", "--ui-sidebar-show-sharing=false",
+            "--ui-sidebar-show-gamepads=false", "--ui-sidebar-show-fullscreen=false", "--ui-title=Desktop",
+            env={"SELKIES_BASIC_AUTH_USER": "machine", "SELKIES_BASIC_AUTH_PASSWORD": SECRET, "SELKIES_COMPUTER_USE_TOKEN": SECRET},
+        )  # fmt: skip
+
+
+class Tasks:
+    def __init__(self):
+        self.running = set()
+
+    def spawn(self, coro):
+        task = asyncio.ensure_future(coro)
+        self.running.add(task)
+        task.add_done_callback(lambda t: (self.running.discard(t), t.cancelled() or t.exception()))
+
+
+TASKS = Tasks()
+
+
+class Browser:
+    def __init__(self):
+        self.launcher = None
+        self.context = None
+        self.page = None
+        self.identity = None
+        self.lock = asyncio.Lock()
+
+    # -- life cycle ---------------------------------------------------------------------------
+
+    def _identity(self, saved: dict | None) -> dict:
+        """What sites recognise this browser by: made once per browser version, then carried in the state."""
+        version = (Path.home() / ".cache/camoucat/config.json").read_text()
+        fonts = WORK / "fontconfig"  # the image links the launcher's font set here
+        fonts.mkdir(exist_ok=True)
+        if saved and saved["version"] == version:
+            for name, text in saved["fonts"].items():
+                (fonts / Path(name).name).write_text(text)
+            return saved
+        # The host's real system and stable canvas output: random output on every read is itself a tell.
+        options = camoucat.launch_options(
+            headless=True, os="linux", canvas_noise=False, window=SIZE, addons=["/opt/recorder"], i_know_what_im_doing=True
+        )
+        return {"version": version, "options": options, "fonts": {f.name: f.read_text() for f in fonts.iterdir()}}
+
+    async def start(self, state: dict | None = None):
+        if self.context:
+            return
+        state = state or {}
+        self.identity = await asyncio.to_thread(self._identity, state.get("identity"))
+        options = {**self.identity["options"], "user_data_dir": str(WORK / "profile"), "headless": not SCREEN, "no_viewport": True}
+        options["firefox_user_prefs"] = {**options["firefox_user_prefs"], "ui.systemUsesDarkTheme": 0}
+        if SCREEN:
+            options["env"] = {**unpinned(options["env"]), **Screen.ENV}
+        self.launcher = AsyncCamoucat(from_options=options, persistent_context=True, i_know_what_im_doing=True)
+        context = await self.launcher.__aenter__()
+        context.set_default_timeout(INPUT_TIMEOUT_MS)
+        if state.get("storage"):
+            await context.set_storage_state(state["storage"])
+        context.on("page", self._adopt)
+        context.on("close", lambda _: self._closed())
+        self.context = context
+        self._adopt(context.pages[0] if context.pages else await context.new_page())
+
+    async def stop(self):
+        if self.context:
+            launcher = self.launcher
+            self._closed()
+            await launcher.__aexit__(None, None, None)
+
+    def _closed(self):
+        self.context = self.page = None
+
+    async def state(self) -> dict:
+        if not self.context:
+            return {}
+        return {
+            "identity": self.identity,
+            "storage": await self.context.storage_state(indexed_db=True),
+            "url": self.page.url if self.page else "",
+        }
+
+    def _adopt(self, page):
+        """The newest tab is the active one (a login pop-up must be seen); closing it goes back."""
+        self.page = page
+        page.on("close", self._tab_closed)
+        page.on("download", lambda d: TASKS.spawn(d.save_as(DOWNLOADS / Path(d.suggested_filename).name)))
+
+    def _tab_closed(self, page):
+        if self.context and page == self.page:
+            self.page = self.context.pages[-1] if self.context.pages else None
+
+    async def where(self) -> dict:
+        page = self.page
+        try:
+            return {"url": page.url if page else "", "title": await page.title() if page else ""}
+        except PlaywrightError:  # mid-navigation
+            return {"url": page.url, "title": ""}
+
+    # -- the agent's actions ------------------------------------------------------------------
+
+    async def act(self, a: dict) -> dict:
+        name = a.get("action")
+        handler = getattr(self, f"do_{name}", None)
+        if not handler:
+            raise Refused(f"unknown action {name!r}")
+        if name == "open":
+            await self.start()
+        elif not self.page:
+            raise Refused("the browser is not open: call browser_open first")
+        extra = await handler(a) or {}
+        return {**await self.where(), **extra}
+
+    def _ref(self, a):
+        if not re.fullmatch(r"(f\d+)?e\d+", a.get("ref") or ""):
+            raise Refused("ref must come from browser_read, for example e12")
+        return self.page.locator(f"aria-ref={a['ref']}")
+
+    async def do_open(self, a):
+        url = a.get("url") or ""
+        if not re.match(r"https?://", url):
+            raise Refused("url must start with http:// or https://")
+        if not self.page:
+            await self.context.new_page()
+        await self.page.goto(url, wait_until="commit", timeout=LOAD_TIMEOUT_MS)
+        await self._settle()
+
+    async def _settle(self):
+        """Give a page that is loading a moment; a slow page is still usable, so never fail on it."""
+        await asyncio.sleep(0.4)
+        try:
+            await self.page.wait_for_load_state("domcontentloaded", timeout=5_000)
+        except PlaywrightError:
+            pass
+
+    async def _secrets(self) -> list[str]:
+        out = []
+        for frame in self.page.frames:
+            try:
+                out += await frame.locator(SECRET_FIELDS).evaluate_all("els => els.map(e => e.value)")
+            except PlaywrightError:
+                if not frame.is_detached():
+                    raise Refused("the page is still changing: read it again")
+        return out
+
+    async def do_read(self, a):
+        secrets = await self._secrets()
+        text = await self.page.aria_snapshot(mode="ai")
+        text = mask(text, secrets + await self._secrets())
+        if len(text) > MAX_SNAPSHOT:
+            text = text[:MAX_SNAPSHOT] + "\n[cut: the page is longer than this]"
+        return {"text": text}
+
+    async def do_click(self, a):
+        await self._ref(a).click()
+        await self._settle()
+
+    async def do_type(self, a):
+        field, text = self._ref(a), a.get("text") or ""
+        await field.fill("" if len(text) <= 150 else text)
+        if len(text) <= 150:
+            await field.press_sequentially(text, delay=25)
+        if a.get("submit"):
+            await field.press("Enter")
+            await self._settle()
+
+    async def do_key(self, a):
+        await self.page.keyboard.press(a.get("key") or "")
+        await self._settle()
+
+    async def do_select(self, a):
+        await self._ref(a).select_option(a.get("values") or [])
+
+    async def do_scroll(self, a):
+        await self.page.mouse.wheel(0, -600 if a.get("direction") == "up" else 600)
+        await asyncio.sleep(0.3)
+
+    async def do_tabs(self, a):
+        pages, i = self.context.pages, a.get("index")
+        if a.get("do") in ("switch", "close"):
+            if not isinstance(i, int) or not 0 <= i < len(pages):
+                raise Refused("no tab with that index")
+            if a["do"] == "close":
+                await pages[i].close()
+            else:
+                self.page = pages[i]
+                await self.page.bring_to_front()
+        return {"tabs": [{"index": n, "url": p.url, "active": p == self.page} for n, p in enumerate(self.context.pages)]}
+
+    async def do_screenshot(self, a):
+        shot = await self.page.screenshot(type="jpeg", quality=70, scale="css")
+        return {"image": base64.b64encode(shot).decode()}
+
+
+class Records:
+    """The recorder extension on one side (through forward.py), the server on the other."""
+
+    def __init__(self):
+        self.extension = None
+        self.server = None
+
+    async def serve(self):
+        await asyncio.start_unix_server(self._extension, str(WORK / "records.sock"), limit=32 * 1024)
+
+    async def _extension(self, reader, writer):
+        self.extension = writer
+        try:
+            async for line in reader:
+                if self.server:
+                    await self.server.send_str(line.decode())
+        except (ValueError, ConnectionError) as e:
+            print("records dropped:", type(e).__name__)
+        finally:
+            if self.extension is writer:
+                self.extension = None
+            writer.close()
+
+    def command(self, text: str):
+        if self.extension:
+            self.extension.write(json.dumps(json.loads(text)).encode() + b"\n")
+
+
+BROWSER = web.AppKey("browser", Browser)
+RECORDS = web.AppKey("records", Records)
+
+
+@web.middleware
+async def authorized(request: web.Request, handler):
+    if not SECRET or not hmac.compare_digest(request.headers.get("Authorization", "").encode(), f"Bearer {SECRET}".encode()):
+        raise web.HTTPUnauthorized()
+    return await handler(request)
+
+
+async def health(request: web.Request) -> web.Response:
+    return web.json_response({"ok": True})
+
+
+async def answer(request: web.Request, work) -> web.Response:
+    async with request.app[BROWSER].lock:
+        try:
+            return web.json_response(await work)
+        except Refused as e:
+            return web.json_response({"error": str(e)})
+        except PlaywrightError as e:
+            # Playwright's call log repeats the arguments, so only its first line goes back.
+            return web.json_response({"error": e.message.split("\n")[0][:300]})
+        except Exception as e:  # the launcher's own errors: the caller gets an answer, the operator the detail
+            traceback.print_exc()
+            return web.json_response({"error": f"the browser failed ({type(e).__name__})"})
+
+
+async def start(request: web.Request) -> web.Response:
+    browser, body = request.app[BROWSER], await request.json()
+
+    async def work():
+        await browser.start(body.get("state"))
+        if re.match(r"https?://", body.get("url") or ""):
+            await browser.do_open({"url": body["url"]})
+        return await browser.where()
+
+    return await answer(request, work())
+
+
+async def act(request: web.Request) -> web.Response:
+    return await answer(request, request.app[BROWSER].act(await request.json()))
+
+
+async def state(request: web.Request) -> web.Response:
+    return await answer(request, request.app[BROWSER].state())
+
+
+async def records(request: web.Request) -> web.WebSocketResponse:
+    link = request.app[RECORDS]
+    ws = web.WebSocketResponse(heartbeat=20, max_msg_size=16 * 1024)
+    await ws.prepare(request)
+    link.server = ws
+    try:
+        async for msg in ws:
+            if msg.type == WSMsgType.TEXT:
+                link.command(msg.data)
+    finally:
+        if link.server is ws:
+            link.server = None
+            link.command('{"cmd": "record stop"}')
+    return ws
+
+
+async def life(app: web.Application):
+    app[BROWSER], app[RECORDS] = browser, link = Browser(), Records()
+    DOWNLOADS.mkdir(parents=True, exist_ok=True)
+    await link.serve()
+    if SCREEN:
+        await Screen().start()
+    yield
+    async with browser.lock:
+        await browser.stop()
+
+
+def application() -> web.Application:
+    app = web.Application(middlewares=[authorized], client_max_size=64 << 20)
+    app.cleanup_ctx.append(life)
+    app.add_routes([
+        web.get("/health", health), web.post("/start", start), web.get("/state", state),
+        web.post("/act", act), web.get("/records", records),
+    ])  # fmt: skip
+    return app
+
+
+def main():
+    web.run_app(application(), port=8081, access_log=None, print=None, shutdown_timeout=2)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,3 +1,0 @@
-# tint2rc STUB — tint2 is not used in aos-desktop workspace.
-# The workspace has no panel; the openbox menu (right-click on desktop) is the
-# only WM interaction surface. The browser window is managed by the supervisor.

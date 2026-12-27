@@ -1,7 +1,0 @@
-#!/bin/sh
-# STUB — do not invoke directly.
-# In aos-desktop, Camoufox is launched by the supervisor (/opt/aos/supervisor),
-# not by a shell script. The supervisor manages the full browser lifecycle
-# including profile setup, lease binding, and reset/wipe between sessions.
-echo "ERROR: start-camoufox must not be invoked manually; the supervisor owns the browser." >&2
-exit 1

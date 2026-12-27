@@ -1,230 +1,50 @@
-# compose.yaml — aos-desktop stack (repo root)
-#
-# Services: egress (filter), fixture (synthetic page), workspace-1, workspace-2 (guest desktops),
-#           browser-1, browser-2 (one agent's browser each, API.md §10), recorder
-#
-# Security model per workspace:
-#   cap_drop: ALL
-#   cap_add:  SETUID, SETGID, CHOWN, FOWNER, DAC_OVERRIDE, KILL
-#     SETUID/SETGID: supervisor setresuid/setresgid to browser uid for Camoufox launch
-#     CHOWN:         entrypoint chowns tmpfs roots (/run/aos, /home/browser)
-#     FOWNER:        entrypoint chmod on chowned dirs
-#     DAC_OVERRIDE:  supervisor kills and wipes browser-uid files at reset
-#     KILL:          supervisor kills Camoufox processes at reset
-#   no-new-privileges: true  (no suid binaries, no capability escalation)
-#   seccomp: workspace/seccomp.json  (moby default + CLONE_NEWUSER + chroot for Firefox sandbox)
-#   read_only: true  (only tmpfs and named volume paths are writable)
-#
-# Network: each workspace on its own bridge with a fixed subnet; the `egress` service applies the
-# DOCKER-USER + INPUT reject rules and the supervisor verifies them at every reset (API.md §8).
-#
-# Native-messaging manifest bind mount:
-#   ./workspace/policies/native-messaging-hosts/:/home/browser/.camoufox/native-messaging-hosts/:ro
-#   This is a read-only bind INSIDE the /home/browser tmpfs. Docker creates the mount
-#   point in the tmpfs before the entrypoint runs; the supervisor's wipe skips mount
-#   points, so the manifest survives across lease/reset cycles.
-#
-# Runtime configuration: copy .env.example → .env and fill in the required values.
-
+# aos-desktop: the server and the network filter. The server makes the browser containers itself, one per
+# session, and removes them. README.md has the steps; .env.example has every setting.
 name: aos-desktop
 
-x-browser: &browser
-  build: { context: ., dockerfile: browser/Dockerfile }
-  image: aos-desktop-browser:dev
-  cap_drop: [ALL]
-  security_opt: ["no-new-privileges:true", "seccomp=workspace/seccomp.json"] # CLONE_NEWUSER for Firefox's own sandbox
-  init: true
-  read_only: true
-  sysctls: { net.ipv6.conf.all.disable_ipv6: "1" } # the egress filter is IPv4
-  tmpfs: ["/tmp:mode=01777", "/dev/shm:mode=01777"]
-  mem_limit: 3g
-  pids_limit: 1024
-  restart: unless-stopped
-  depends_on:
-    egress: { condition: service_healthy }
-
 services:
-  workspace-1:
-    environment:
-      AOS_START_URL: "http://fixture:8088/"
-    build:
-      context: .
-      dockerfile: workspace/image/Dockerfile
-      additional_contexts:
-        camoufox: ${CAMOUFOX_DIR:-./CAMOUFOX_DIR-is-not-set}
-    image: aos-desktop-workspace:dev
-
-    cap_drop: [ALL]
-    cap_add: [SETUID, SETGID, CHOWN, FOWNER, DAC_OVERRIDE, KILL]
-    security_opt:
-      - no-new-privileges:true
-      - seccomp=workspace/seccomp.json
-
-    init: true # PID 1 reaps orphans (killed browser children); the supervisor is not their parent
-    read_only: true
-    sysctls:
-      net.ipv6.conf.all.disable_ipv6: "1" # the egress filter is IPv4; no unfiltered link-local path (API.md §8)
-    tmpfs:
-      - /tmp:mode=01777
-      - /dev/shm:mode=01777
-      - /run/aos:mode=0751
-      - /home/browser:mode=0700
-
-    volumes:
-      - ws1_shared:/run/aos/shared
-      - ./workspace/policies/native-messaging-hosts:/home/browser/.camoufox/native-messaging-hosts:ro
-
-    networks:
-      - ws1net
-    depends_on:
-      egress: { condition: service_healthy }
-
-  workspace-2:
-    build:
-      context: .
-      dockerfile: workspace/image/Dockerfile
-      additional_contexts:
-        camoufox: ${CAMOUFOX_DIR:-./CAMOUFOX_DIR-is-not-set}
-    image: aos-desktop-workspace:dev
-
-    cap_drop: [ALL]
-    cap_add: [SETUID, SETGID, CHOWN, FOWNER, DAC_OVERRIDE, KILL]
-    security_opt:
-      - no-new-privileges:true
-      - seccomp=workspace/seccomp.json
-
-    init: true # PID 1 reaps orphans (killed browser children); the supervisor is not their parent
-    read_only: true
-    sysctls:
-      net.ipv6.conf.all.disable_ipv6: "1"
-    tmpfs:
-      - /tmp:mode=01777
-      - /dev/shm:mode=01777
-      - /run/aos:mode=0751
-      - /home/browser:mode=0700
-
-    volumes:
-      - ws2_shared:/run/aos/shared
-      - ./workspace/policies/native-messaging-hosts:/home/browser/.camoufox/native-messaging-hosts:ro
-
-    networks:
-      - ws2net
-    depends_on:
-      egress: { condition: service_healthy }
-
-  # An agent's browser. Its profile volume holds that agent's logins and is mounted nowhere else.
-  # For a third agent: copy a service, its two volumes and its network, take the next /24, and add
-  # the network to AOS_DESKTOP_WS_SUBNETS and the socket volume to the recorder.
-  browser-1:
-    <<: *browser
-    volumes: [br1_profile:/profile, br1_sock:/run/aos/shared]
-    networks: [br1net]
-  browser-2:
-    <<: *browser
-    volumes: [br2_profile:/profile, br2_sock:/run/aos/shared]
-    networks: [br2net]
-
-  # Recorder service: dials workspace sockets via the shared named volumes,
-  # carries the live views inside MCP tool calls, and writes recordings. Runs on the host network with
-  # two loopback listeners: health (18090) and MCP (18091). Neither is ever exposed.
-  #
-  # group_add: ["10010"] joins the aos-desktop gid so the recorder can connect to
-  # workspace.sock (SO_PEERCRED uid check is the authoritative authorization gate).
-  recorder:
-    build:
-      context: .
-      dockerfile: recorder/Dockerfile
-    image: aos-recorder:dev
+  server:
+    build: { context: ., dockerfile: server/Dockerfile }
+    image: aos-desktop:latest
+    # The host's network: both ports listen on 127.0.0.1 only, and it reaches the containers by address.
     network_mode: host
-    user: "10001:10010"
-    group_add: ["10010"]
+    user: "${AOS_DESKTOP_USER:?the user that owns the data folder, as uid:gid}"
+    # Docker's socket makes and removes the containers. Whoever breaks into this service owns the host.
+    group_add: ["${DOCKER_GID:?getent group docker | cut -d: -f3}"]
     read_only: true
     cap_drop: [ALL]
-    security_opt:
-      - no-new-privileges:true
-    volumes:
-      - ws1_shared:/var/lib/aos-desktop/ws/1:rw
-      - ws2_shared:/var/lib/aos-desktop/ws/2:rw
-      - br1_sock:/var/lib/aos-desktop/browser/1:rw
-      - br2_sock:/var/lib/aos-desktop/browser/2:rw
-      # A host dir, not a named volume: the archiver's host user reads it through the aos-desktop
-      # group (0750 10001:10010, files 0640); Docker's volumes dir is not traversable by non-root.
-      - ${AOS_DESKTOP_RECORDINGS_HOST_DIR:?host recordings dir, 0750 owner 10001 group 10010}:/var/lib/aos-desktop/recordings
+    security_opt: ["no-new-privileges:true"]
+    env_file: .env
     environment:
-      AOS_DESKTOP_PORT: "18090"
-      AOS_DESKTOP_MCP_PORT: "18091"
-      AOS_DESKTOP_MCP_CLIENTS: "${AOS_DESKTOP_MCP_CLIENTS:-}"
-      AOS_DESKTOP_MCP_HOSTS: "${AOS_DESKTOP_MCP_HOSTS:-}"
-      AOS_DESKTOP_MCP_AGENTS: "${AOS_DESKTOP_MCP_AGENTS:-}"
-      AOS_DESKTOP_BROWSERS: "${AOS_DESKTOP_BROWSERS:-}"
-      AOS_DESKTOP_WORKSPACES: "/var/lib/aos-desktop/ws/1,/var/lib/aos-desktop/ws/2"
-      AOS_DESKTOP_RECORDINGS_DIR: "/var/lib/aos-desktop/recordings"
-      AOS_DESKTOP_CONSOLE_DIR: "/console"
-      AOS_DESKTOP_RETENTION_DAYS: "14"
-      AOS_DESKTOP_IDLE_MINUTES: "30"
-      AOS_DESKTOP_POOL_SIZE: "${AOS_DESKTOP_POOL_SIZE:-2}"
+      AOS_DESKTOP_VOICE_KEY_FILE: "${AOS_DESKTOP_VOICE_KEY:+/run/secrets/voice-key}"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${AOS_DESKTOP_DATA:?a folder with recordings/ and state/}:/var/lib/aos-desktop
+      - ${AOS_DESKTOP_VOICE_KEY:-/dev/null}:/run/secrets/voice-key:ro
+    restart: unless-stopped
+    stop_grace_period: 45s # it saves logins and ends recordings
     depends_on:
-      egress: { condition: service_healthy } # boot prime resets every workspace and requires egress_denied
+      egress: { condition: service_healthy }
 
-  # Egress filter (API.md §4/§8): applies the DOCKER-USER rules for the fixed workspace subnets
-  # and checks them every 5 s, rebuilding atomically only on drift (a dockerd restart flushes DOCKER-USER). Host network +
-  # NET_ADMIN, no Docker socket, nothing else. The supervisor verifies the effect at every reset.
+  # Refuses what a browser asks of this host, private networks and the tailnet (egress/apply.sh).
   egress:
-    build:
-      context: workspace/egress
-    image: aos-desktop-egress:dev
+    build: egress
+    image: aos-desktop-egress:latest
     network_mode: host
     cap_drop: [ALL]
     cap_add: [NET_ADMIN]
     read_only: true
     tmpfs: [/tmp]
-    security_opt: [no-new-privileges:true]
+    security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
-    # healthy once the rules have been applied at least once; workspaces and the recorder wait for it
     healthcheck:
       test: ["CMD", "test", "-f", "/tmp/applied"]
       interval: 2s
       timeout: 2s
       retries: 30
-      start_period: 2s
-    environment:
-      AOS_DESKTOP_WS_SUBNETS: "172.30.1.0/24,172.30.2.0/24,172.30.3.0/24,172.30.4.0/24"
 
-  # Synthetic fixture page (the only content ever recorded by tests).
-  # Reachable from workspace-1 as http://fixture:8088/; never published on the host.
-  fixture:
-    image: python:3-alpine
-    command: ["python3", "-m", "http.server", "8088", "--bind", "0.0.0.0", "--directory", "/fixture"]
-    volumes:
-      - ./SPIKE/fixture:/fixture:ro
-    networks: # fixed IPs on both workspace networks (tools/roundtrip.sh probes them)
-      ws1net:
-        ipv4_address: 172.30.1.10
-      ws2net:
-        ipv4_address: 172.30.2.10
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
-
-volumes:
-  ws1_shared:
-  ws2_shared:
-  br1_sock:
-  br2_sock:
-  br1_profile:
-  br2_profile:
-
-networks:
-  # Fixed subnets so the egress service needs no Docker socket to know them (API.md §8).
-  ws1net:
-    internal: false
-    ipam:
-      config:
-        - subnet: 172.30.1.0/24
-  ws2net:
-    internal: false
-    ipam:
-      config:
-        - subnet: 172.30.2.0/24
-  br1net: { ipam: { config: [{ subnet: 172.30.3.0/24 }] } }
-  br2net: { ipam: { config: [{ subnet: 172.30.4.0/24 }] } }
+  # The image of the browser containers. Nothing runs from here: docker compose build machine
+  machine:
+    build: { context: ., dockerfile: machine/Dockerfile }
+    image: aos-desktop-machine:latest
+    profiles: [build]
