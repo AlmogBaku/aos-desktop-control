@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 export type Tone = "quiet" | "waiting" | "yours" | "rec";
 
 const DOT: Record<Tone, string> = {
-  quiet: "bg-muted-foreground/60",
+  quiet: "bg-muted-foreground",
   waiting: "bg-waiting",
   yours: "bg-primary",
   rec: "bg-rec animate-pulse",
@@ -67,7 +67,7 @@ export function Frame({ tone, title, detail, actions, ratio, panel, stale, touch
         <div role="status" className="flex min-w-0 flex-1 items-baseline gap-2.5">
           <span aria-hidden className={cn("size-2 shrink-0 rounded-full", DOT[tone])} />
           <div className="min-w-0 text-sm leading-5">
-            <p className="font-medium text-foreground tabular-nums">{title}</p>
+            <p className="font-semibold text-foreground tabular-nums">{title}</p>
             {detail && (
               <p dir="auto" className={cn("text-pretty", tone === "quiet" ? "text-muted-foreground" : "text-foreground")}>
                 {detail}

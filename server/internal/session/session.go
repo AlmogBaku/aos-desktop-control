@@ -34,6 +34,7 @@ type saved struct {
 	Ref      string    `json:"ref,omitempty"` // a guest's; then no agent tool reaches the session
 	Logins   string    `json:"logins,omitempty"`
 	URL      string    `json:"url,omitempty"`
+	Shown    int       `json:"shown,omitempty"` // how many chat messages opened it for a person
 	LastUsed time.Time `json:"last_used"`
 }
 
@@ -70,6 +71,7 @@ type Status struct {
 	Recorder *recording.Recorder
 	URL      string
 	Logins   string
+	Shown    int
 	LastUsed time.Time
 }
 
@@ -78,7 +80,7 @@ func (s *Session) Status() Status {
 	defer s.mu.Unlock()
 	st := Status{
 		Name: s.saved.Name, Guest: s.saved.Ref != "", Starting: s.starting, Human: s.human, Reason: s.reason,
-		Recorder: s.rec, URL: s.saved.URL, Logins: s.saved.Logins, LastUsed: s.saved.LastUsed,
+		Recorder: s.rec, URL: s.saved.URL, Logins: s.saved.Logins, Shown: s.saved.Shown, LastUsed: s.saved.LastUsed,
 	}
 	if s.m != nil {
 		st.Mode = s.mode
@@ -89,6 +91,16 @@ func (s *Session) Status() Status {
 // Name is what the agent calls the session; Handle is what a person's view calls it.
 func (s *Session) Name() string   { return s.saved.Name }
 func (s *Session) Handle() string { return s.saved.Handle }
+
+// Show counts the chat messages that open the session for a person, and answers with this one's number.
+func (s *Session) Show() int {
+	s.mu.Lock()
+	s.saved.Shown++
+	n := s.saved.Shown
+	s.mu.Unlock()
+	s.keep()
+	return n
+}
 
 // Touch counts as use: the idle time starts again.
 func (s *Session) Touch() {

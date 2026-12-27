@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { Circle, Hand, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Consent } from "./Consent";
@@ -15,6 +16,10 @@ const WORK_RATIO = 0.72; // height / width of this view while a person works in 
 export interface Status {
   state: "closed" | "starting" | "headless" | "screen";
   screen?: string;
+  /** The number of the newest message that shows this desktop. */
+  shown: number;
+  /** The newest live picture. Selkies ends the others. */
+  view?: string;
   guest: boolean;
   human: boolean;
   reason?: string;
@@ -42,23 +47,31 @@ export function Screen() {
   const { t, fullscreen, canFullscreen } = useHost();
   const live = useRef<HTMLIFrameElement>(null);
   const voice = useRef<Voice | null>(null);
+  const record = useRef<HTMLButtonElement>(null);
+  const opens = useRef(0); // a status asked before the last opening does not know the new picture
   const area = useRef<HTMLDivElement>(null);
   const saved = useRef(""); // the recording that the agent has not heard of yet
+  const [message, setMessage] = useState<number>(); // this message's number
   const [status, setStatus] = useState<Status | null>(null);
   const [lost, setLost] = useState(false);
   const [view, setView] = useState({ screen: "", url: "" });
   const [shape, setShape] = useState(FIRST_SHAPE);
   const [note, setNote] = useState<Note | null>(null);
   const [consent, setConsent] = useState(false);
-  const [busy, setBusy] = useState<"" | "open" | "take" | "record">("");
+  const [busy, setBusy] = useState<"" | "open" | "take" | "hand_back" | "record">("");
 
   const refresh = useCallback(async () => {
+    const before = opens.current;
     try {
-      setStatus(await bridge.call<Status>("status"));
+      const now = await bridge.call<Status>("status");
+      if (before === opens.current) setStatus(now);
       setLost(false);
     } catch {
       setLost(true);
     }
+  }, [bridge]);
+  useEffect(() => {
+    void bridge.opened.then((o) => setMessage(o.shown));
   }, [bridge]);
   useEffect(() => {
     void refresh();
@@ -67,11 +80,13 @@ export function Screen() {
   }, [refresh]);
 
   // Asks for an address of the live picture. It also opens the desktop when that is closed, so it
-  // runs by itself only for a screen that is open already: an old message in the chat opens nothing.
+  // runs by itself only for a screen that is open already, and only in the newest message: an old message
+  // in the chat opens nothing and takes the picture from no other.
   const open = useCallback(async () => {
     setBusy("open");
     try {
       const { url, status: now } = await bridge.call<{ url: string; status: Status }>("view_open");
+      opens.current++;
       setStatus(now);
       setView({ screen: now.screen ?? "", url });
       setShape(FIRST_SHAPE);
@@ -83,9 +98,12 @@ export function Screen() {
     setBusy("");
   }, [bridge, t]);
   const screen = status?.state === "screen" ? status.screen : undefined;
+  const newest = message === status?.shown;
+  const mine = !!screen && screen === view.screen;
+  const elsewhere = !!screen && (mine ? !!status?.view && !view.url.includes(status.view) : !newest);
   useEffect(() => {
-    if (screen && screen !== view.screen) void open();
-  }, [screen, view.screen, open]);
+    if (screen && !mine && newest) void open();
+  }, [screen, mine, newest, open]);
 
   // A file the person downloads: this page's sandbox cannot save it (server/internal/view/page.js).
   useEffect(() => {
@@ -99,11 +117,12 @@ export function Screen() {
 
   const yours = !!status?.human && !status.guest;
   const recording = !!status?.recording;
+  const large = !elsewhere && !!status?.human && (!status.guest || recording);
 
   // A phone shows a desktop in a legible size only on its full screen.
   useEffect(() => {
-    if (onPhone() && canFullscreen) void bridge.setDisplayMode(yours ? "fullscreen" : "inline").catch(() => {});
-  }, [bridge, yours, canFullscreen]);
+    if (onPhone() && canFullscreen) void bridge.setDisplayMode(large ? "fullscreen" : "inline").catch(() => {});
+  }, [bridge, large, canFullscreen]);
 
   // The recording can end without this view: the desktop closes, or the chat does.
   useEffect(() => {
@@ -122,11 +141,24 @@ export function Screen() {
       () => setNote({ ...told, tone: "waiting", detail: t.untold(message) }),
     );
 
-  const take = async () => {
-    setBusy("take");
+  /** Asks for control or gives it back; false when it did not work. */
+  const control = async (what: "take" | "hand_back") => {
+    setBusy(what);
     setNote(null);
-    await bridge.call<Status>("control", { do: "take" }).then(setStatus, refresh);
-    setBusy("");
+    try {
+      setStatus(await bridge.call<Status>("control", { do: what }));
+      return true;
+    } catch {
+      setNote({ tone: "waiting", title: t.didNotWork });
+      await refresh();
+      return false;
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const take = async () => {
+    if (!(await control("take"))) return;
     live.current?.focus();
   };
 
@@ -176,7 +208,7 @@ export function Screen() {
     // The screen keeps the shape it has now, whatever becomes of this view.
     const box = area.current?.getBoundingClientRect();
     if (box?.height) setShape(box.width / box.height);
-    await bridge.call<Status>("control", { do: "hand_back" }).then(setStatus, refresh);
+    if (!(await control("hand_back"))) return;
     const message = [t.handBackMessage, saved.current].filter(Boolean).join("\n");
     saved.current = "";
     await tell(message, { tone: "quiet", title: t.handed, detail: t.handedDetail });
@@ -184,13 +216,20 @@ export function Screen() {
     if (fullscreen) void bridge.setDisplayMode("inline").catch(() => {});
   };
 
-  const shown = !!screen && screen === view.screen;
+  const shown = mine && !elsewhere;
   let says: Note & { time?: number };
   let actions: ReactNode = null;
-  if (!status || busy === "open" || status.state === "starting" || (screen && !shown && !note)) {
+  if (!status || busy === "open" || status.state === "starting" || (screen && !shown && !elsewhere && !note)) {
     says = { tone: "quiet", title: lost ? t.reconnecting : t.opening };
   } else if (lost) {
     says = { tone: "quiet", title: t.reconnecting };
+  } else if (elsewhere) {
+    says = note?.tone === "waiting" ? note : { tone: "quiet", title: t.elsewhere };
+    actions = (
+      <Button look="quiet" onClick={open}>
+        {t.showHere}
+      </Button>
+    );
   } else if (!shown) {
     const closed = status.state === "closed";
     says = note?.tone === "waiting" ? note : { tone: "quiet", title: closed ? t.closed : t.headless, detail: closed ? t.closedDetail : undefined };
@@ -200,7 +239,9 @@ export function Screen() {
       </Button>
     );
   } else if (recording) {
-    says = { tone: "rec", title: t.recording, detail: t.recordingQuiet, ...(note?.tone === "rec" ? note : {}), time: status.t };
+    const told = note?.tone === "rec" ? note : undefined;
+    const detail = told?.detail === t.noVoice ? t.noVoice : status.reason || told?.detail || t.recordingQuiet;
+    says = { tone: "rec", title: told?.title ?? t.recording, detail, time: status.t };
     actions = (
       <Button look="rec" onClick={stop} disabled={!!busy}>
         <Square className="fill-current" />
@@ -210,7 +251,7 @@ export function Screen() {
   } else if (status.guest) {
     says = note ?? { tone: "quiet", title: t.ready, detail: t.readyDetail };
     actions = !consent && (
-      <Button look={note?.title === t.saved ? "quiet" : "primary"} onClick={() => setConsent(true)}>
+      <Button ref={record} look={note?.title === t.saved ? "quiet" : "primary"} onClick={() => setConsent(true)}>
         <Circle className="fill-current" />
         {note?.title === t.saved ? t.recordAgain : t.record}
       </Button>
@@ -222,14 +263,15 @@ export function Screen() {
         <Button onClick={handBack} disabled={!!busy}>
           {t.handBack}
         </Button>
-        <Button look="quiet" onClick={() => setConsent(true)} disabled={!!busy}>
+        <Button ref={record} look="quiet" onClick={() => setConsent(true)} disabled={!!busy}>
           <Circle className="fill-current" />
           {t.record}
         </Button>
       </>
     );
   } else {
-    says = status.reason ? { tone: "waiting", title: t.asking, detail: status.reason } : (note ?? { tone: "quiet", title: t.watching });
+    const failed = note?.title === t.didNotWork;
+    says = status.reason && !failed ? { tone: "waiting", title: t.asking, detail: status.reason } : (note ?? { tone: "quiet", title: t.watching });
     actions = (
       <Button look={status.reason ? "primary" : "quiet"} onClick={take} disabled={!!busy}>
         <Hand />
@@ -238,6 +280,10 @@ export function Screen() {
     );
   }
 
+  const notNow = () => {
+    flushSync(() => setConsent(false));
+    record.current?.focus();
+  };
   const works = shown && status!.human;
   return (
     <Frame
@@ -250,7 +296,7 @@ export function Screen() {
       touching={works && onPhone()}
       panel={
         consent && works && !recording ? (
-          <Consent guest={status!.guest} voice={status!.voice} days={status!.keep_days} busy={!!busy} onStart={start} onCancel={() => setConsent(false)} />
+          <Consent guest={status!.guest} voice={status!.voice} days={status!.keep_days} busy={!!busy} onStart={start} onCancel={notNow} />
         ) : undefined
       }
     >

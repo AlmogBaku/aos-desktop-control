@@ -96,7 +96,7 @@ ok "a page inside cannot use the control port" '401: unauthorized' "$(call a bro
 
 echo "== when something fails"
 out=$(call a browser_open "{\"name\":\"$N\",\"url\":\"https://nothing.invalid/\"}")
-ok "a page that does not load leaves the browser open" "the browser $N is open" "$out"
+ok "a page that does not load leaves the browser open" "the browser's name is $N" "$out"
 docker exec "$C" pkill -9 -o camoucat-bin || true; sleep 2
 ok "a crash is reported" 'stopped by itself' "$(call a browser_read "{\"name\":\"$A\"}")"
 call a browser_open "{\"name\":\"$A\",\"url\":\"$site/secure\"}" >/dev/null

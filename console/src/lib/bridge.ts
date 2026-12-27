@@ -6,6 +6,8 @@ export interface Opened {
   handle: string;
   /** The agent's name for it; a guest's desktop has none. */
   name?: string;
+  /** Which of the messages that show this desktop it is. */
+  shown?: number;
 }
 
 /** Everything the view asks of the chat (the MCP Apps host). */
@@ -28,9 +30,9 @@ export const BridgeContext = createContext<Bridge>(null!);
 export const useBridge = () => useContext(BridgeContext);
 
 export function openedBy(answer: unknown): Opened | null {
-  const { handle, name } = (answer ?? {}) as Record<string, unknown>;
+  const { handle, name, shown } = (answer ?? {}) as Record<string, unknown>;
   if (typeof handle !== "string" || !/^[0-9a-f]{32}$/.test(handle)) return null;
-  return { handle, name: typeof name === "string" ? name : undefined };
+  return { handle, name: typeof name === "string" ? name : undefined, shown: typeof shown === "number" ? shown : undefined };
 }
 
 export function createBridge(): Bridge {

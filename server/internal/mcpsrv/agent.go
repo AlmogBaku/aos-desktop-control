@@ -85,6 +85,7 @@ type (
 
 	viewOut struct {
 		Handle string `json:"handle"`
+		Shown  int    `json:"shown"`
 		Name   string `json:"name"`
 	}
 )
@@ -144,7 +145,7 @@ func (in opening) visit(ctx context.Context, sess *session.Session) error {
 		return nil
 	}
 	if _, _, err := sess.Act(ctx, false, browser("open", map[string]any{"url": in.URL})); err != nil {
-		return fmt.Errorf("%w (the browser %s is open)", err, sess.Name())
+		return fmt.Errorf("%w (the browser's name is %s)", err, sess.Name())
 	}
 	return nil
 }
@@ -355,7 +356,7 @@ func opens[In any](s *mcp.Server, o Options, tool, desc string, ask func(In) (op
 				sess.Ask(reason)
 				say = "The person was asked. End your turn now. They send a message when they are done."
 			}
-			return answer(nil, "name: "+sess.Name(), note, say), viewOut{Handle: sess.Handle(), Name: sess.Name()}, nil
+			return answer(nil, "name: "+sess.Name(), note, say), viewOut{Handle: sess.Handle(), Shown: sess.Show(), Name: sess.Name()}, nil
 		})
 }
 

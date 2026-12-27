@@ -24,6 +24,8 @@ what must I do, and what does the screen look like.
 
 - What the agent asked for stays visible while the person does it.
 - A closed desktop opens only when the person asks: scrolling to an old message must not start a container.
+- One message shows the live picture: the newest one, or the one where the person pressed "Show here". The others
+  say that it is shown elsewhere.
 - When the connection is lost, the picture dims.
 - When the chat does not get a message, the view says so and says what to write.
 
@@ -35,7 +37,7 @@ into text. The voice is a choice. Recording starts only from that notice.
 
 ## On a phone
 
-Taking over goes to full screen. Selkies' toolbar opens the phone's keyboard. Targets are 44 px for a
+Taking over goes to full screen, and so does a guest's recording. Selkies' toolbar opens the phone's keyboard. Targets are 44 px for a
 finger, 36 px for a mouse.
 
 ## Colour and type

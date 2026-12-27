@@ -29,6 +29,7 @@ type (
 	}
 	handleOut struct {
 		Handle string `json:"handle"`
+		Shown  int    `json:"shown"`
 	}
 	handleIn struct {
 		Handle string `json:"handle" jsonschema:"the handle the opening tool returned"`
@@ -50,6 +51,8 @@ type (
 	statusOut struct {
 		State     string `json:"state"`            // closed, starting, headless or screen
 		Screen    string `json:"screen,omitempty"` // changes when another screen takes its place
+		Shown     int    `json:"shown"`            // only the message that opened it last shows it by itself
+		View      string `json:"view,omitempty"`   // the newest live view; Selkies ends the others
 		Guest     bool   `json:"guest"`
 		Human     bool   `json:"human"`
 		Reason    string `json:"reason,omitempty"`
@@ -102,7 +105,7 @@ func addGuestTool(s *mcp.Server, o Options) {
 			if _, err := g.Open(ctx, machine.Screen); err != nil {
 				return nil, handleOut{}, err
 			}
-			return text("desktop opened for " + in.Ref), handleOut{Handle: g.Handle()}, nil
+			return text("desktop opened for " + in.Ref), handleOut{Handle: g.Handle(), Shown: g.Show()}, nil
 		})
 }
 
@@ -191,7 +194,7 @@ func addPersonTools(s *mcp.Server, o Options) {
 func status(o Options, sess *session.Session) statusOut {
 	st := sess.Status()
 	out := statusOut{
-		State: string(st.Mode), Guest: st.Guest, Human: st.Human, Reason: st.Reason, Page: st.URL,
+		State: string(st.Mode), Shown: st.Shown, View: o.Views.Newest(sess), Guest: st.Guest, Human: st.Human, Reason: st.Reason, Page: st.URL,
 		Voice: o.Voice, KeepDays: o.KeepDays,
 	}
 	if m := sess.Screen(); m != nil {

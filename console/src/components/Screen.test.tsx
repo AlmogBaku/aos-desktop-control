@@ -11,21 +11,25 @@ const HANDLE = "a".repeat(32);
 let server: Status;
 let calls: string[];
 let said: string[];
+let refuses: boolean;
 
 /** A server that keeps one desktop's state, behind a chat. */
 function chat(name?: string): Bridge {
   const tools: Record<string, (a: Record<string, unknown>) => unknown> = {
     status: () => ({ ...server }),
     view_open: () => {
-      server = { ...server, state: "screen", screen: "one" };
+      server = { ...server, state: "screen", screen: "one", view: "view" };
       return { url: "https://desktop.test/view/", status: server };
     },
-    control: (a) => (server = { ...server, human: a.do === "take", reason: "" }),
+    control: (a) => {
+      if (refuses) throw new Error("no answer");
+      return (server = { ...server, human: a.do === "take", reason: a.do === "take" ? server.reason : "" });
+    },
     record_start: () => ((server = { ...server, recording: "session-1" }), { session: "session-1" }),
     record_stop: () => ((server = { ...server, recording: undefined }), { session: "session-1" }),
   };
   return {
-    opened: Promise.resolve({ handle: HANDLE, name }),
+    opened: Promise.resolve({ handle: HANDLE, name, shown: 1 }),
     call: async <T,>(tool: string, args: Record<string, unknown> = {}) => {
       if (tool !== "status") calls.push([tool, args.do].filter(Boolean).join(" "));
       return tools[tool]!(args) as T;
@@ -44,7 +48,8 @@ const press = async (name: string | RegExp) => userEvent.click(await screen.find
 beforeEach(() => {
   calls = [];
   said = [];
-  server = { state: "screen", screen: "one", guest: false, human: false, t: 0, keep_days: 14, voice: "api.openai.com" };
+  refuses = false;
+  server = { state: "screen", screen: "one", shown: 1, guest: false, human: false, t: 0, keep_days: 14, voice: "api.openai.com" };
   listen.mockReset().mockResolvedValue({ stop: async () => {} });
 });
 
@@ -68,12 +73,39 @@ it("says what the agent needs, and hands back with a message to the chat", async
   expect(said).toEqual(["I'm done on the desktop. It's yours again, please continue."]);
 });
 
+it("does not tell the agent that it has control when the hand back failed", async () => {
+  server.human = true;
+  show(chat("m-1"));
+  refuses = true;
+  await press("Done, hand back");
+  await screen.findByText("That did not work. Try again.");
+  expect(said).toEqual([]);
+  refuses = false;
+  await press("Done, hand back");
+  await screen.findByText("Handed back");
+});
+
+it("leaves the picture to a newer message until the person asks for it here", async () => {
+  server = { ...server, shown: 2, view: "newer" };
+  show(chat("m-1"));
+  await screen.findByText("The desktop is shown elsewhere");
+  expect(calls).toEqual([]);
+  await press("Show here");
+  await screen.findByTitle("Live desktop");
+  server.view = "newer"; // the other message takes it back
+  await screen.findByText("The desktop is shown elsewhere", {}, { timeout: 4000 });
+  expect(screen.queryByTitle("Live desktop")).toBeNull();
+});
+
 it("records nothing before the person agrees, and tells the agent on hand back", async () => {
   server.human = true;
   show(chat("m-1"));
   await press("Record");
   await screen.findByText(/deleted after 14 days/);
   expect(calls).toEqual(["view_open"]);
+  await press("Not now");
+  expect(screen.getByRole("button", { name: "Record" })).toHaveFocus();
+  await press("Record");
   await press("Start recording");
   expect(listen).toHaveBeenCalledOnce();
   await press("Stop");

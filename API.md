@@ -52,7 +52,7 @@ The page `ui://desktop/console` (MCP Apps) calls them with the `handle` that the
 
 | Tool | What it does |
 |---|---|
-| `status` | the state (`closed`, `starting`, `headless`, `screen`), who has control, what the agent asked, the recording |
+| `status` | the state (`closed`, `starting`, `headless`, `screen`), who has control, what the agent asked, the recording, the number of the newest message that shows it (`shown`), and the newest live view (`view`) |
 | `view_open` | opens the browser on a screen when it is not, and answers with the address of the live view |
 | `control` | `take` or `hand_back` |
 | `record_start` `record_stop` | the recording |

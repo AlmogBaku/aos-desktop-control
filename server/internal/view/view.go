@@ -50,6 +50,7 @@ type Server struct {
 
 type view struct {
 	session *session.Session
+	made    time.Time
 	used    time.Time
 	open    int
 }
@@ -67,8 +68,21 @@ func (s *Server) Open(sess *session.Session) string {
 			delete(s.views, k)
 		}
 	}
-	s.views[id] = &view{session: sess, used: time.Now()}
+	s.views[id] = &view{session: sess, made: time.Now(), used: time.Now()}
 	return s.PublicURL + "/" + id + "/"
+}
+
+// Newest is the id of the session's newest view.
+func (s *Server) Newest(sess *session.Session) (id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var made time.Time
+	for k, v := range s.views {
+		if v.session == sess && !v.expired() && v.made.After(made) {
+			id, made = k, v.made
+		}
+	}
+	return id
 }
 
 func (v *view) expired() bool { return v.open == 0 && time.Since(v.used) > unused }
