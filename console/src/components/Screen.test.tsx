@@ -1,0 +1,100 @@
+import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, expect, it, vi } from "vitest";
+import { BridgeContext, type Bridge } from "@/lib/bridge";
+import { Screen, type Status } from "./Screen";
+
+const listen = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/voice", () => ({ listen }));
+
+const HANDLE = "a".repeat(32);
+let server: Status;
+let calls: string[];
+let said: string[];
+
+/** A server that keeps one desktop's state, behind a chat. */
+function chat(name?: string): Bridge {
+  const tools: Record<string, (a: Record<string, unknown>) => unknown> = {
+    status: () => ({ ...server }),
+    view_open: () => {
+      server = { ...server, state: "screen", screen: "one" };
+      return { url: "https://desktop.test/view/" };
+    },
+    control: (a) => ((server = { ...server, human: a.do === "take", reason: "" }), {}),
+    record_start: () => ((server = { ...server, recording: "session-1" }), { session: "session-1" }),
+    record_stop: () => ((server = { ...server, recording: undefined }), { session: "session-1" }),
+  };
+  return {
+    opened: Promise.resolve({ handle: HANDLE, name }),
+    call: async <T,>(tool: string, args: Record<string, unknown> = {}) => {
+      if (tool !== "status") calls.push([tool, args.do].filter(Boolean).join(" "));
+      return tools[tool]!(args) as T;
+    },
+    say: async (text) => void said.push(text),
+    setDisplayMode: async () => {},
+    setHeight: () => {},
+    context: () => undefined,
+    onContext: () => () => {},
+  };
+}
+const show = (bridge: Bridge) => render(<BridgeContext.Provider value={bridge}><Screen /></BridgeContext.Provider>);
+const press = async (name: string | RegExp) => userEvent.click(await screen.findByRole("button", { name }));
+
+beforeEach(() => {
+  calls = [];
+  said = [];
+  server = { state: "screen", screen: "one", guest: false, human: false, t: 0, keep_days: 14, voice: "api.openai.com" };
+  listen.mockReset().mockResolvedValue({ stop: async () => {} });
+});
+
+it("opens a closed desktop only when the person asks", async () => {
+  server = { ...server, state: "closed", screen: undefined };
+  show(chat("m-1"));
+  await screen.findByText("The desktop is closed");
+  expect(calls).toEqual([]);
+  await press("Open it again");
+  expect(await screen.findByTitle("Live desktop")).toHaveAttribute("src", "https://desktop.test/view/");
+});
+
+it("says what the agent needs, and hands back with a message to the chat", async () => {
+  server.reason = "Log in to the bank";
+  show(chat("m-1"));
+  await screen.findByText("Log in to the bank");
+  await press("Take over");
+  await press("Done, hand back");
+  await screen.findByText("Handed back");
+  expect(calls).toEqual(["view_open", "control take", "control hand_back"]);
+  expect(said).toEqual(["I'm done on the desktop. It's yours again, please continue."]);
+});
+
+it("records nothing before the person agrees, and tells the agent on hand back", async () => {
+  server.human = true;
+  show(chat("m-1"));
+  await press("Record");
+  await screen.findByText(/deleted after 14 days/);
+  expect(calls).toEqual(["view_open"]);
+  await press("Start recording");
+  expect(listen).toHaveBeenCalledOnce();
+  await press("Stop");
+  expect(said).toEqual([]); // the agent cannot act yet
+  await press("Done, hand back");
+  await waitFor(() => expect(said[0]).toMatch(/recording saved: m-1\/session-1$/));
+});
+
+it("records without a voice when the person says so, or when the microphone is refused", async () => {
+  server = { ...server, guest: true, human: true };
+  show(chat());
+  await press("Record");
+  await userEvent.click(screen.getByRole("checkbox"));
+  await press("Start recording");
+  expect(listen).not.toHaveBeenCalled();
+  await press("Stop");
+  await screen.findByText("Saved, thank you");
+  expect(said).toEqual(["recording saved: session-1"]); // the guest's agent reads exactly this
+
+  listen.mockRejectedValue(new Error("refused"));
+  await press("Record again");
+  await press("Start recording");
+  await screen.findByText("The microphone is off. Your voice is not recorded.");
+  await act(async () => {});
+});
