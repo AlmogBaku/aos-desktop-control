@@ -1,9 +1,9 @@
 {
   "manifest_version": 2,
-  "name": "aos-desktop recorder",
+  "name": "aos-desktop-control recorder",
   "version": "0.3.0",
-  "description": "Records DOM actions and page/XHR requests while an aos-desktop recording is open. Values never leave the page.",
-  "browser_specific_settings": { "gecko": { "id": "recorder@aos-desktop.local", "strict_min_version": "128.0" } },
+  "description": "Records DOM actions and page/XHR requests while an aos-desktop-control recording is open. Values never leave the page.",
+  "browser_specific_settings": { "gecko": { "id": "recorder@aos-desktop-control.local", "strict_min_version": "128.0" } },
   "permissions": ["nativeMessaging", "webRequest", "webRequestBlocking", "webNavigation", "tabs", "<all_urls>"],
   "background": { "scripts": ["redact.js", "background.js"], "persistent": true },
   "content_scripts": [

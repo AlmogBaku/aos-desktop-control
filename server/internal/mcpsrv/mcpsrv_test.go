@@ -13,11 +13,11 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.uber.org/zap"
 
-	"github.com/AlmogBaku/aos-desktop/server/internal/callers"
-	"github.com/AlmogBaku/aos-desktop/server/internal/machine/machinetest"
-	"github.com/AlmogBaku/aos-desktop/server/internal/recording"
-	"github.com/AlmogBaku/aos-desktop/server/internal/session"
-	"github.com/AlmogBaku/aos-desktop/server/internal/view"
+	"github.com/AlmogBaku/aos-desktop-control/server/internal/callers"
+	"github.com/AlmogBaku/aos-desktop-control/server/internal/machine/machinetest"
+	"github.com/AlmogBaku/aos-desktop-control/server/internal/recording"
+	"github.com/AlmogBaku/aos-desktop-control/server/internal/session"
+	"github.com/AlmogBaku/aos-desktop-control/server/internal/view"
 )
 
 type withKey string

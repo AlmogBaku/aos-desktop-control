@@ -1,5 +1,5 @@
 ---
-name: aos-desktop
+name: aos-desktop-control
 description: The view of a live desktop inside a chat.
 ---
 

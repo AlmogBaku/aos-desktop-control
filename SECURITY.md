@@ -2,7 +2,7 @@
 
 ## Report a problem
 
-Please do not open a public issue. Use [**Report a vulnerability**](https://github.com/AlmogBaku/aos-desktop/security/advisories/new) on the Security tab. Say what an attacker can do, and how to repeat it.
+Please do not open a public issue. Use [**Report a vulnerability**](https://github.com/AlmogBaku/aos-desktop-control/security/advisories/new) on the Security tab. Say what an attacker can do, and how to repeat it.
 
 Only the newest version on `main` gets fixes.
 

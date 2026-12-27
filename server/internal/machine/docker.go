@@ -16,13 +16,13 @@ import (
 )
 
 const (
-	networkName = "aos-desktop"
-	label       = "com.aos-desktop.machine"
+	networkName = "aos-desktop-control"
+	label       = "com.aos-desktop-control.machine"
 	helperPort  = "8081"
 	screenPort  = "8080"
 )
 
-// subnet is the network filter's too (egress/apply.sh): it closes everything private to this range.
+// subnet is the firewall's too (firewall/apply.sh): it closes everything private to this range.
 var subnet = netip.MustParsePrefix("172.30.44.0/24")
 
 //go:embed seccomp.json
@@ -82,7 +82,7 @@ func (d *Docker) ensureNetwork(ctx context.Context) error {
 func (d *Docker) Start(ctx context.Context, name string, mode Mode) (*Machine, error) {
 	m := &Machine{Secret: Random(32)}
 	created, err := d.api.ContainerCreate(ctx, client.ContainerCreateOptions{
-		Name: "aos-desktop-" + name + "-" + Random(3),
+		Name: "aos-desktop-control-" + name + "-" + Random(3),
 		Config: &container.Config{
 			Image:  d.image,
 			Labels: map[string]string{label: name},

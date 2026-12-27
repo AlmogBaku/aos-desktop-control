@@ -1,5 +1,5 @@
 {
-  "name": "aos-desktop-extension",
+  "name": "aos-desktop-control-extension",
   "private": true,
   "license": "Apache-2.0",
   "devDependencies": {

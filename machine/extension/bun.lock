@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "aos-desktop-extension",
+      "name": "aos-desktop-control-extension",
       "devDependencies": {
         "jsdom": "^25.0.0",
       },

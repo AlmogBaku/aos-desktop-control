@@ -4,3 +4,4 @@
 **/.venv
 console/dist
 server/bin
+data

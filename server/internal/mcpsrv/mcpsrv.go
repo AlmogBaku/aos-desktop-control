@@ -12,10 +12,10 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.uber.org/zap"
 
-	"github.com/AlmogBaku/aos-desktop/server/internal/callers"
-	"github.com/AlmogBaku/aos-desktop/server/internal/recording"
-	"github.com/AlmogBaku/aos-desktop/server/internal/session"
-	"github.com/AlmogBaku/aos-desktop/server/internal/view"
+	"github.com/AlmogBaku/aos-desktop-control/server/internal/callers"
+	"github.com/AlmogBaku/aos-desktop-control/server/internal/recording"
+	"github.com/AlmogBaku/aos-desktop-control/server/internal/session"
+	"github.com/AlmogBaku/aos-desktop-control/server/internal/view"
 )
 
 const (
@@ -48,7 +48,7 @@ func Handler(o Options) http.Handler {
 	// reads from the list which tools open a view. Every tool checks the role again.
 	servers := map[callers.Role]*mcp.Server{}
 	for role := callers.Role(1); role <= callers.Interviewer|callers.Host|callers.Agent; role++ {
-		s := mcp.NewServer(&mcp.Implementation{Name: "aos-desktop", Version: o.Version}, nil)
+		s := mcp.NewServer(&mcp.Implementation{Name: "aos-desktop-control", Version: o.Version}, nil)
 		addPage(s, o)
 		if role == callers.Host || role.Has(callers.Interviewer) {
 			addGuestTool(s, o)

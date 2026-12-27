@@ -1,4 +1,4 @@
-module github.com/AlmogBaku/aos-desktop/server
+module github.com/AlmogBaku/aos-desktop-control/server
 
 go 1.25.0
 

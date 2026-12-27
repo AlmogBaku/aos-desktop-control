@@ -9,9 +9,9 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/AlmogBaku/aos-desktop/server/internal/callers"
-	"github.com/AlmogBaku/aos-desktop/server/internal/machine"
-	"github.com/AlmogBaku/aos-desktop/server/internal/session"
+	"github.com/AlmogBaku/aos-desktop-control/server/internal/callers"
+	"github.com/AlmogBaku/aos-desktop-control/server/internal/machine"
+	"github.com/AlmogBaku/aos-desktop-control/server/internal/session"
 )
 
 const (

@@ -1,18 +1,18 @@
 <div align="center">
 
-# aos-desktop
+# aos-desktop-control
 
 ### Your agent is stuck at a login. Take over, right in the chat.
 
 Give your AI agent a real browser. When it meets a CAPTCHA, a login or a code, it asks you.<br>
 You do that one step in the same browser, hand it back, and it goes on.
 
-[![CI](https://github.com/AlmogBaku/aos-desktop/actions/workflows/ci.yml/badge.svg)](https://github.com/AlmogBaku/aos-desktop/actions/workflows/ci.yml)
+[![CI](https://github.com/AlmogBaku/aos-desktop-control/actions/workflows/ci.yml/badge.svg)](https://github.com/AlmogBaku/aos-desktop-control/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 [![MCP Apps](https://img.shields.io/badge/works_with-MCP_Apps-6d4aff)](https://github.com/modelcontextprotocol/ext-apps)
-[![Stars](https://img.shields.io/github/stars/AlmogBaku/aos-desktop?style=social)](https://github.com/AlmogBaku/aos-desktop/stargazers)
+[![Stars](https://img.shields.io/github/stars/AlmogBaku/aos-desktop-control?style=social)](https://github.com/AlmogBaku/aos-desktop-control/stargazers)
 
-**[Try it](#try-it)** • [How it works](#how-it-works) • [Why aos-desktop](#why-aos-desktop) • [Build on it](#build-on-it)
+**[Try it](#try-it)** • [How it works](#how-it-works) • [Why aos-desktop-control](#why-aos-desktop-control) • [Build on it](#build-on-it)
 
 <table>
 <tr>
@@ -29,9 +29,9 @@ You do that one step in the same browser, hand it back, and it goes on.
 
 Agents are good at the boring part of the web: finding, clicking, filling in, checking. Then one login page stops everything, and you do the whole task yourself.
 
-With aos-desktop you do only the ten seconds that need a person.
+With aos-desktop-control you do only the ten seconds that need a person.
 
-> ⭐ **Do you want agents that ask for help instead of giving up?** [Star the repo](https://github.com/AlmogBaku/aos-desktop) to follow along, and so that others find it.
+> ⭐ **Do you want agents that ask for help instead of giving up?** [Star the repo](https://github.com/AlmogBaku/aos-desktop-control) to follow along, and so that others find it.
 
 ## How it works
 
@@ -49,7 +49,7 @@ With aos-desktop you do only the ten seconds that need a person.
 
 Some tasks are easier to show than to explain. Press **Record**, do the task once and say aloud what you are doing. Your agent gets it as written steps, and tells you what it understood.
 
-## Why aos-desktop
+## Why aos-desktop-control
 
 - 🤝 **You and your agent share one browser.** No second window, no copied cookies, no starting again.
 - 🔒 **Your secrets stay out of the chat.** You type them in the page. While you have control, the agent does not even get a screenshot.
@@ -61,32 +61,26 @@ Some tasks are easier to show than to explain. Press **Record**, do the task onc
 
 ## Try it
 
-You need a Linux server with Docker, an MCP client that shows MCP Apps, and a domain name for the live view.
-
-**1. Make the settings file and the data folder.** Then fill in the first part of `.env`: the user, Docker's group, the data folder and the public address.
+On a Linux machine with Docker:
 
 ```bash
-git clone https://github.com/AlmogBaku/aos-desktop.git && cd aos-desktop
-cp .env.example .env
-sudo install -d -m 700 -o "$(id -u)" -g "$(id -g)" /srv/aos-desktop /srv/aos-desktop/{recordings,state}
+git clone https://github.com/AlmogBaku/aos-desktop-control.git
+cd aos-desktop-control
+./setup.sh
 ```
 
-**2. Build the images.** The browser's image is about 3 GB.
+It prints a few lines. Paste them into your MCP client, and ask your agent:
 
-```bash
-docker compose build server egress machine
-```
+> Open https://www.google.com/recaptcha/api2/demo, and ask me to solve the CAPTCHA.
 
-**3. Make a key for your client.** The server only gets its hash.
+The page appears in the chat. Double-click it, solve the CAPTCHA, and hand it back.
 
-```bash
-(umask 077; openssl rand -hex 32 | tr -d '\n' > ~/my-client.key)
-echo "my-client:$(sha256sum < ~/my-client.key | cut -d' ' -f1)"
-```
+Did it work? [Give it a star ⭐](https://github.com/AlmogBaku/aos-desktop-control). Did it not? [Open an issue](https://github.com/AlmogBaku/aos-desktop-control/issues/new) and say which client you use.
 
-Put the printed line in `.env` twice: in `AOS_DESKTOP_MCP_AGENTS` and in `AOS_DESKTOP_MCP_HOSTS`. The first lets the agent use browsers. The second lets the view in the chat take control.
+<details>
+<summary><b>From your phone, or another computer</b></summary>
 
-**4. Put a TLS proxy in front of the live view.** With Caddy:
+The live view then needs an https address of its own. Point a domain name at the machine, and run `./setup.sh https://desktop.example.com`. With [Caddy](https://caddyserver.com), this is all the proxy needs:
 
 ```caddyfile
 desktop.example.com {
@@ -98,36 +92,14 @@ desktop.example.com {
 }
 ```
 
-**5. Start it.**
+</details>
 
-```bash
-docker compose up -d
-curl http://127.0.0.1:18090/healthz   # ok
-```
+<details>
+<summary><b>Settings, and an agent that is not in the chat</b></summary>
 
-**6. Connect your client.** Most clients take something like this:
+`.env` has every setting, each with a line that explains it. When the chat and the agent are separate programs, give each its own key there.
 
-```json
-{
-  "mcpServers": {
-    "desktop": {
-      "type": "http",
-      "url": "http://127.0.0.1:18091/mcp",
-      "headers": { "Authorization": "Bearer <the key>" }
-    }
-  }
-}
-```
-
-A browser can need 15 seconds to start. If your client has a timeout, set it to 120 seconds.
-
-**7. Ask your agent:**
-
-> Open https://www.google.com/recaptcha/api2/demo, and ask me to solve the CAPTCHA.
-
-The page appears in the chat. Double-click it, solve the CAPTCHA, and hand it back.
-
-Did it work? [Give it a star ⭐](https://github.com/AlmogBaku/aos-desktop). Did it not? [Open an issue](https://github.com/AlmogBaku/aos-desktop/issues/new) and say which client you use.
+</details>
 
 <details>
 <summary><b>Which clients work?</b></summary>
@@ -153,7 +125,7 @@ The server listens on its own machine only. A client on another machine needs a 
 - A live view's address is its only key. It is random, and ends 60 seconds after its last use.
 - A browser reaches the internet. It does not reach this host, private networks, a tailnet or another browser.
 - With one key for the agent and the view, the client keeps the view's tools away from the agent. When the chat and the agent are separate programs, give each its own key, and never give the agent the chat's.
-- Saved logins are files in `state/logins`. They stay until you delete them.
+- Saved logins are files in `data/state/logins`. They stay until you delete them.
 - With voice on, the recorded speech goes to OpenAI, or to the service in `AOS_DESKTOP_VOICE_URL`.
 - Typed text is not saved, but a recording's pictures can show it.
 
@@ -165,13 +137,13 @@ The server listens on its own machine only. A client on another machine needs a 
 </details>
 
 > [!NOTE]
-> The project is young. It has run on ARM64 Linux only so far. The desktop has a browser today; other programs can follow when a task needs one. [Tell us](https://github.com/AlmogBaku/aos-desktop/issues/new) which one you need.
+> The project is young. It has run on ARM64 Linux only so far. The desktop has a browser today; other programs can follow when a task needs one. [Tell us](https://github.com/AlmogBaku/aos-desktop-control/issues/new) which one you need.
 
 ## Build on it
 
 Do you build an agent that collects invoices or books appointments? Use this for its browser, its logins and its "ask a person" button.
 
-- **An [aos](https://github.com/AlmogBaku/aos) capability** adds `AlmogBaku/aos-desktop/desktop` to its `depends`. [The guide](capabilities/desktop/README.md#use-it-in-your-own-capability) has a complete example.
+- **An [aos](https://github.com/AlmogBaku/aos) capability** adds `AlmogBaku/aos-desktop-control/desktop` to its `depends`. [The guide](capabilities/desktop/README.md#use-it-in-your-own-capability) has a complete example.
 - **Any other agent** connects to the MCP server. [The skill](capabilities/desktop/skills/desktop/SKILL.md) has instructions that you can copy.
 
 [API.md](API.md) has every tool and setting.
@@ -180,7 +152,7 @@ Do you build an agent that collects invoices or books appointments? Use this for
 
 [CONTRIBUTING.md](CONTRIBUTING.md) shows how the code is organized and how to check a change. Try it with a client that is not in the list above, and tell us what happened: that helps most now.
 
-If you like the idea, [**star aos-desktop ⭐**](https://github.com/AlmogBaku/aos-desktop).
+If you like the idea, [**star aos-desktop-control ⭐**](https://github.com/AlmogBaku/aos-desktop-control).
 
 ---
 

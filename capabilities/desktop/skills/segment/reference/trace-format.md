@@ -77,23 +77,20 @@ The contract is API.md in the repository; this is the part a reader needs.
 
 One line per piece of speech. `t` is when the piece began.
 
-## Export layout (pull output)
-
-`desktopctl pull <ref> <session> <dest>` copies exactly:
+## The recording's folder
 
 ```
-<dest>/
-  timeline.md       — human-readable timeline
-  steps.jsonl       — structured steps
-  events.jsonl      — input layer
-  dom.jsonl         — dom layer
-  net.jsonl         — net layer
-  nav.jsonl         — nav layer
-  transcript.jsonl  — what the person said
-  meta.json         — manifest
+timeline.md       — human-readable timeline
+steps.jsonl       — structured steps
+events.jsonl      — input layer
+dom.jsonl         — dom layer
+net.jsonl         — net layer
+nav.jsonl         — nav layer
+transcript.jsonl  — what the person said
+meta.json         — manifest
 ```
 
-The pictures (`frames/`) and the audio are not copied. The server deletes them later.
+`frames/` and `audio/` are there too, until the server deletes them. Leave them alone.
 
 ### steps.jsonl
 

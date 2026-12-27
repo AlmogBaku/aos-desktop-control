@@ -10,7 +10,7 @@ flowchart LR
     person([You, in the chat]) -- "live view, take over" --> server
     server["<b>server</b><br/>control, logins,<br/>recordings"] -- "starts and deletes" --> b1["browser<br/>container"]
     server --> b2["browser<br/>container"]
-    b1 --> filter{{"network filter"}}
+    b1 --> filter{{"firewall"}}
     b2 --> filter
     filter --> web([Internet])
 ```
@@ -20,8 +20,7 @@ flowchart LR
 | [`server/`](server) | the program that runs all the time: MCP tools, containers, live view, recordings (Go) |
 | [`machine/`](machine) | the image of a browser: Camoufox, Selkies and the recorder extension |
 | [`console/`](console) | the page that the chat shows around the live view (React) |
-| [`egress/`](egress) | the network filter |
-| [`capabilities/desktop/`](capabilities/desktop) | the aos capability: the skills, and `desktopctl` |
+| [`capabilities/desktop/`](capabilities/desktop) | the aos capability: when an agent uses what |
 | [`vectors/`](vectors) | examples of what a recording may hold, shared by the tests |
 | [`tools/`](tools) | checks with real containers |
 
@@ -29,13 +28,12 @@ flowchart LR
 
 ## Run the checks
 
-You need Go, [Bun](https://bun.sh), [uv](https://docs.astral.sh/uv/) and [golangci-lint](https://golangci-lint.run).
+You need Go, [Bun](https://bun.sh) and [golangci-lint](https://golangci-lint.run).
 
 ```bash
 (cd server && make test lint)
 (cd console && bun install && bun run test && bun run build)
 (cd machine/extension && bun install && bun run test)
-(cd capabilities/desktop/tool && uv run pytest)
 ```
 
 These two need Docker and the built images:

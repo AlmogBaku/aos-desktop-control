@@ -80,7 +80,7 @@ it("takes over on a double-click on the picture, and only says so on a single on
   const picture = await screen.findByTitle<HTMLIFrameElement>("Live desktop");
   await screen.findByRole("button", { name: "Take over" });
   const click = (count: number) =>
-    act(async () => void window.dispatchEvent(new MessageEvent("message", { source: picture.contentWindow, data: { type: "aos-desktop:click", count } })));
+    act(async () => void window.dispatchEvent(new MessageEvent("message", { source: picture.contentWindow, data: { type: "aos-desktop-control:click", count } })));
   await click(1);
   await screen.findByText("Double-click to take over");
   expect(calls).toEqual(["view_open"]);

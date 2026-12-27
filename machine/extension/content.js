@@ -1,4 +1,4 @@
-/* aos-desktop recorder — content script (D2/D9). Runs in every frame at document_start.
+/* aos-desktop-control recorder — content script (D2/D9). Runs in every frame at document_start.
  * Structure after openadapt's legacy content.js (see THIRD_PARTY.md): the background switches the mode,
  * listeners are capturing-phase with a per-event debounce, one sendMessage seam. Payload is ours:
  * the element identity bundle — never a value, never the page's HTML, never a DOM mutation. */

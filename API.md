@@ -1,4 +1,4 @@
-# aos-desktop: the contract
+# aos-desktop-control: the contract
 
 The tools, the rules the server keeps, and the format of a recording. `tools/list` has each tool's exact arguments.
 
@@ -114,11 +114,11 @@ A **step** = one input action (the spine; every `events.jsonl` click/key/typed r
 
 `timeline.md`: `# Recording <session>` header with `meta` summary; one line per step: `[mm:ss] click button "Save order" — /orders/new → POST /api/orders 201 json`; degraded: `[mm:ss] click at (x,y) — <page URL or "desktop">`; typing: `[mm:ss] type 12 chars into textbox "Customer name" (text field) — /orders/new`; a secret field (§7): `[mm:ss] type into textbox "Password" (password field, secret, value not recorded)`, and its typing burst keeps no `len` in `steps.jsonl` or `events.jsonl` (the export removes it at stop); every page-derived string inside a **computed fence** (```` max(3, longest backtick run + 1) ````) or an escaped inline code span; footer `## Unattributed requests`.
 
-`desktopctl pull` copies everything except `frames/` and `audio/`.
+An interviewer has no tool to read a recording: a program on the same machine reads its files. Leave `frames/` and `audio/` alone, because the server deletes them later.
 
 ## 7. What is never recorded
 
-`vectors/redact.json` has examples of these rules. The extension, the server and `desktopctl` are tested with the same file. The extension applies the rules in the page; the server refuses a record that breaks them.
+`vectors/redact.json` has examples of these rules. The extension and the server are tested with the same file. The extension applies the rules in the page; the server refuses a record that breaks them.
 
 - **Sensitivity predicate** (fields and keys, dropped in every mode): `type=password`; `autocomplete ∈ {current-password, new-password, one-time-code}` or `cc-*`; or the **normalised** name/id/placeholder/aria-label/title/**associated label**/**`aria-labelledby` referent text**/key matches (computed once per element from the uncapped inputs) — normalise = split camelCase, lowercase, collapse `[\s_-]+` to one space, then test `/(passw|passphrase|passcode|\bpass\b|\bpwd\b|\bpin\b|secret|token|bearer|\bauth\b|authorization|csrf|session ?id|signature|\botp\b|\bone ?time\b|\b2fa\b|\bmfa\b|verification ?code|\bssn\b|social ?security|credit ?card|card ?number|\bcvv\b|\bcvc\b|\biban\b|routing|account ?number|api ?key|private ?key)/` on the spaced form only (short tokens are word-anchored so `business_name`, `spot_price`, `phone_time` are not sensitive). Vectors are authored from this rule, not generated from an implementation.
 - **Values**: never. `dom` `type` records carry `value_len` (absent for sensitive fields); `typed`/`clipboard` carry `len` only.
@@ -140,16 +140,16 @@ Environment variables, all with the prefix `AOS_DESKTOP_`. A wrong value stops t
 | `MAX_MACHINES` | `10` | open browsers at the same time, of everybody |
 | `IDLE_TIMEOUT` | `15m` | until an unused browser is deleted |
 | `RESUME_TTL` | `168h` | how long a name works |
-| `MACHINE_IMAGE` | `aos-desktop-machine:latest` | |
+| `MACHINE_IMAGE` | `aos-desktop-control-machine:latest` | |
 | `MACHINE_MEMORY` `MACHINE_CPUS` | `3g` `2` | the most that one container may use |
 | `FEATURES` | `sound,clipboard,files,printing,microphone,camera` | what the live view offers |
 | `RETENTION` | `336h` | of pictures and audio |
 | `VOICE_KEY_FILE` | empty: no voice | the file with the key of the speech service |
 | `VOICE_URL` `VOICE_MODEL` | OpenAI, `gpt-4o-mini-transcribe` | any service with the same API |
-| `RECORDINGS_DIR` `STATE_DIR` | under `/var/lib/aos-desktop` | recordings; names and saved logins |
+| `RECORDINGS_DIR` `STATE_DIR` | under `/var/lib/aos-desktop-control` | recordings; names and saved logins |
 | `CONSOLE_DIR` | in the image | the built console |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 
 ## 9. The network
 
-`egress/` keeps two chains of firewall rules for the containers' network. A container reaches the internet. It does not reach another container, this host, link-local and private networks, or a tailnet. Replies to the server's own connections pass. Each container has a random secret, and its control ports answer only to that.
+The server keeps two chains of firewall rules for the containers' network. A container reaches the internet. It does not reach another container, this host, link-local and private networks, or a tailnet. Replies to the server's own connections pass. Each container has a random secret, and its control ports answer only to that.

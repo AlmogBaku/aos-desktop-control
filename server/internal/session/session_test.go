@@ -11,9 +11,9 @@ import (
 
 	"go.uber.org/zap"
 
-	"github.com/AlmogBaku/aos-desktop/server/internal/machine"
-	"github.com/AlmogBaku/aos-desktop/server/internal/machine/machinetest"
-	"github.com/AlmogBaku/aos-desktop/server/internal/recording"
+	"github.com/AlmogBaku/aos-desktop-control/server/internal/machine"
+	"github.com/AlmogBaku/aos-desktop-control/server/internal/machine/machinetest"
+	"github.com/AlmogBaku/aos-desktop-control/server/internal/recording"
 )
 
 var ctx = context.Background()

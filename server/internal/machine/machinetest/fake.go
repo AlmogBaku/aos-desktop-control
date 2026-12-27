@@ -12,7 +12,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
-	"github.com/AlmogBaku/aos-desktop/server/internal/machine"
+	"github.com/AlmogBaku/aos-desktop-control/server/internal/machine"
 )
 
 // Machine is one pretend machine and what was done to it.

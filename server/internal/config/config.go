@@ -33,7 +33,7 @@ type Config struct {
 	MaxMachines   int           `mapstructure:"max_machines" default:"10"`
 	IdleTimeout   time.Duration `mapstructure:"idle_timeout" default:"15m"`
 	ResumeTTL     time.Duration `mapstructure:"resume_ttl" default:"168h"`
-	MachineImage  string        `mapstructure:"machine_image" default:"aos-desktop-machine:latest"`
+	MachineImage  string        `mapstructure:"machine_image" default:"aos-desktop-control-machine:latest"`
 	MachineMemory string        `mapstructure:"machine_memory" default:"3g"`
 	MachineCPUs   float64       `mapstructure:"machine_cpus" default:"2"`
 	Features      []string      `mapstructure:"features" default:"sound,clipboard,files,printing,microphone,camera"`
@@ -45,9 +45,9 @@ type Config struct {
 	VoiceModel   string        `mapstructure:"voice_model" default:"gpt-4o-mini-transcribe"`
 	VoiceKeyFile string        `mapstructure:"voice_key_file"` // empty: recordings have no voice
 
-	RecordingsDir string `mapstructure:"recordings_dir" default:"/var/lib/aos-desktop/recordings"`
-	StateDir      string `mapstructure:"state_dir" default:"/var/lib/aos-desktop/state"` // names and saved logins
-	ConsoleDir    string `mapstructure:"console_dir" default:"/usr/share/aos-desktop/console"`
+	RecordingsDir string `mapstructure:"recordings_dir" default:"/var/lib/aos-desktop-control/recordings"`
+	StateDir      string `mapstructure:"state_dir" default:"/var/lib/aos-desktop-control/state"` // names and saved logins
+	ConsoleDir    string `mapstructure:"console_dir" default:"/usr/share/aos-desktop-control/console"`
 
 	LogLevel string `mapstructure:"log_level" default:"info"`
 

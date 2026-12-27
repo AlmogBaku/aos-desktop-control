@@ -1,11 +1,11 @@
-# aos-desktop: the server and the network filter. The server makes the browser containers itself, one per
-# session, and removes them. README.md has the steps; .env.example has every setting.
-name: aos-desktop
+# aos-desktop-control: one server. It makes the browser containers itself, one per session, and removes them.
+# README.md has the steps; .env.example has every setting.
+name: aos-desktop-control
 
 services:
   server:
     build: { context: ., dockerfile: server/Dockerfile }
-    image: aos-desktop:latest
+    image: aos-desktop-control:latest
     # The host's network: both ports listen on 127.0.0.1 only, and it reaches the containers by address.
     network_mode: host
     user: "${AOS_DESKTOP_USER:?the user that owns the data folder, as uid:gid}"
@@ -13,38 +13,22 @@ services:
     group_add: ["${DOCKER_GID:?getent group docker | cut -d: -f3}"]
     read_only: true
     cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
+    cap_add: [NET_ADMIN] # for the firewall that keeps browsers off this host and private networks
     env_file: .env
     environment:
       AOS_DESKTOP_VOICE_KEY_FILE: "${AOS_DESKTOP_VOICE_KEY:+/run/secrets/voice-key}"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
-      - ${AOS_DESKTOP_DATA:?a folder with recordings/ and state/}:/var/lib/aos-desktop
+      - ${AOS_DESKTOP_DATA:?a folder with recordings/ and state/}:/var/lib/aos-desktop-control
       - ${AOS_DESKTOP_VOICE_KEY:-/dev/null}:/run/secrets/voice-key:ro
     restart: unless-stopped
-    stop_grace_period: 45s # it saves logins and ends recordings
-    depends_on:
-      egress: { condition: service_healthy }
-
-  # Refuses what a browser asks of this host, private networks and the tailnet (egress/apply.sh).
-  egress:
-    build: egress
-    image: aos-desktop-egress:latest
-    network_mode: host
-    cap_drop: [ALL]
-    cap_add: [NET_ADMIN]
-    read_only: true
-    tmpfs: [/tmp]
-    security_opt: ["no-new-privileges:true"]
-    restart: unless-stopped
     healthcheck:
-      test: ["CMD", "test", "-f", "/tmp/applied"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:$${AOS_DESKTOP_PORT:-18090}/healthz"]
       interval: 2s
-      timeout: 2s
-      retries: 30
+    stop_grace_period: 45s # it saves logins and ends recordings
 
   # The image of the browser containers. Nothing runs from here: docker compose build machine
   machine:
     build: { context: ., dockerfile: machine/Dockerfile }
-    image: aos-desktop-machine:latest
+    image: aos-desktop-control-machine:latest
     profiles: [build]

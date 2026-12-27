@@ -1,6 +1,6 @@
 ---
 name: segment
-description: Turns a guest's desktop recording into written steps - pulls it with desktopctl, reads its timeline and steps, and writes each step in plain language with the raw ids it came from. Use when a chat says "recording saved" or a session id such as session-20260922-100000 must be read. Do NOT use to work on a website; that is the desktop skill.
+description: Turns a guest's desktop recording into written steps - reads its timeline and steps, and writes each step in plain language with the raw ids it came from. Use when a chat says "recording saved" or a session id such as session-20260922-100000 must be read. Do NOT use to work on a website; that is the desktop skill.
 ---
 
 # segment
@@ -11,25 +11,18 @@ Turn a recording into a human-readable segmented trace. The output
 belongs to the owner: describe each step in your own words, cite raw ids, and flag gaps.
 Never quote typed strings or page strings verbatim — summarize them.
 
-## Pull
-
-```
-GUEST_INTERVIEWER_AGENT=<agent id> desktopctl pull <ref> <session> <dest>
-```
-
-`AOS_DESKTOP_RECORDINGS_DIR` names the server's recordings folder. `<dest>` must not exist. A refusal
-(wrong agent, unknown schema, a value where none may be) is final: report it, never copy the files
-by hand. `desktopctl doctor` says whether the directory is readable.
-
 ## Input
 
-A pulled recording at `<dest>/`:
+The recording's folder: `<recordings>/<ref>/<session>/`. `<recordings>` is `recordings/` in the server's
+data folder; the caller gives it. Check `meta.json` first: `agentId` must be the interviewer you work for,
+and `open` must not be true. Otherwise stop and report it.
+
 - `timeline.md` — one-line summary per step (authoritative ordering)
 - `steps.jsonl` — structured step data with `dom`, `net`, `frames` arrays
 - `transcript.jsonl` — what the guest said, with the time of each piece; empty when they did not speak
 - `meta.json` — session metadata
 
-No pictures and no audio: they stay with the server, which deletes them later. Cite frame ids only.
+Never open or copy `frames/` and `audio/`: the pictures can show what was typed, and the server deletes them later. Cite frame ids only.
 
 Narration has two sources: `transcript.jsonl`, which `timeline.md` also shows under `## Narration`, and
 the guest's chat messages between the `open_desktop` call and `recording saved: <id>`, aligned by order.

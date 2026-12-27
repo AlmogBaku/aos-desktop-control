@@ -2,19 +2,19 @@
 # Checks a running server with real containers: who may do what, logins, the limit, the network, and
 # closing. It takes about three minutes. One host has one server, so the installed one stops for
 # that time (its open browsers close, their names stay) and starts again at the end.
-# It needs the machine image, the network filter (docker compose up -d egress) and the internet.
+# It needs both images (docker compose build server machine) and the internet.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 T=$(mktemp -d)
-server=0
 finish() {
-    [ $server = 0 ] || { kill $server; wait $server || true; }
+    stop
     rm -rf "$T"
     [ -z "$was" ] || docker compose start server >/dev/null 2>&1
 }
+stop() { docker stop -t 45 aos-desktop-control-check >/dev/null 2>&1 || true; wait; }
 was=$(docker compose ps -q --status running server)
 trap finish EXIT
-(cd server && go build -o "$T/" ./cmd/aos-desktop ./cmd/devmcp)
+(cd server && go build -o "$T/" ./cmd/devmcp)
 [ -z "$was" ] || docker compose stop server >/dev/null 2>&1
 
 key() { "$T/devmcp" token -out "$T/$1" -name "$1"; }
@@ -24,13 +24,15 @@ export AOS_DESKTOP_RECORDINGS_DIR=$T/rec AOS_DESKTOP_STATE_DIR=$T/state AOS_DESK
 export AOS_DESKTOP_MAX_MACHINES=3 AOS_DESKTOP_IDLE_TIMEOUT=1m AOS_DESKTOP_MCP_AGENTS AOS_DESKTOP_MCP_HOSTS
 AOS_DESKTOP_MCP_AGENTS="$(key a),$(key b)" AOS_DESKTOP_MCP_HOSTS="$(key host)"
 start() {
-    "$T/aos-desktop" >>"$T/log" 2>&1 &
-    server=$!
+    docker run --rm --name aos-desktop-control-check --network host --user "$(id -u):$(id -g)" \
+        --group-add "$(stat -c %g /var/run/docker.sock)" --read-only --cap-drop ALL --cap-add NET_ADMIN \
+        -v /var/run/docker.sock:/var/run/docker.sock -v "$T:$T" --env-file <(env | grep ^AOS_DESKTOP_) \
+        aos-desktop-control:latest >>"$T/log" 2>&1 &
     for _ in $(seq 40); do curl -fs "$AOS_DESKTOP_PUBLIC_URL/healthz" >/dev/null && return; sleep 0.25; done
     cat "$T/log"; exit 1
 }
 call() { "$T/devmcp" call -url http://127.0.0.1:18291/mcp -token-file "$T/$1" "$2" "$3" 2>&1 || true; }
-machines() { docker ps -q --filter label=com.aos-desktop.machine | wc -l; }
+machines() { docker ps -q --filter label=com.aos-desktop-control.machine | wc -l; }
 ok() { # what, the pattern that shows it, the answer
     if grep -qiE -- "$2" <<<"$3"; then echo "ok    $1"; else echo "FAIL  $1"; echo "$3" | head -20; exit 1; fi
 }
@@ -76,8 +78,8 @@ call host control "{\"handle\":\"$H\",\"do\":\"hand_back\"}" >/dev/null
 ok "and goes on after Hand back" 'secure' "$(call a browser_key "{\"name\":\"$A\",\"key\":\"Tab\"}")"
 
 echo "== what a browser reaches"
-C=$(docker ps -q --filter label=com.aos-desktop.machine="$A")
-peer=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(docker ps -q --filter label=com.aos-desktop.machine="$N")")
+C=$(docker ps -q --filter label=com.aos-desktop-control.machine="$A")
+peer=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(docker ps -q --filter label=com.aos-desktop-control.machine="$N")")
 here=$(ip -4 -o addr show scope global | awk '{split($4, a, "/"); print a[1]}' | sort -u)
 targets="1.1.1.1:443 $peer:8081 $peer:8080 169.254.169.254:80 100.100.100.100:53 192.168.1.1:80"
 for a in $here 172.30.44.1; do targets="$targets $a:22 $a:18290"; done
@@ -103,7 +105,7 @@ call a browser_open "{\"name\":\"$A\",\"url\":\"$site/secure\"}" >/dev/null
 ok "and the logins are still there" 'secure area' "$(call a browser_read "{\"name\":\"$A\"}")"
 
 echo "== after a restart, and when nobody uses it"
-kill $server; wait $server || true
+stop
 ok "stopping closes every browser" '^0$' "$(machines)"
 start
 ok "the same name goes on in a new browser, and says so" 'was closed' "$(call a browser_open "{\"name\":\"$A\"}")"

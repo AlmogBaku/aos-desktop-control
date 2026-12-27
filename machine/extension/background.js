@@ -1,4 +1,4 @@
-/* aos-desktop recorder — background (Firefox MV2, persistent). D4/D8/D9.
+/* aos-desktop-control recorder — background (Firefox MV2, persistent). D4/D8/D9.
  * Native port to the forwarder (machine/forward.py); capture is OFF unless it says `record start`. While recording:
  * webRequest (main_frame, sub_frame, xmlhttprequest, websocket) → `net` records; webNavigation → `nav`;
  * content-script `dom` records forwarded. Response bodies pass through a tee filter, reduced to structure. */

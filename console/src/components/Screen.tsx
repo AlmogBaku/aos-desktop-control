@@ -112,7 +112,7 @@ export function Screen() {
   // A file the person downloads: this page's sandbox cannot save it (server/internal/view/page.js).
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
-      if (e.source !== live.current?.contentWindow || e.data?.type !== "aos-desktop:file") return;
+      if (e.source !== live.current?.contentWindow || e.data?.type !== "aos-desktop-control:file") return;
       if (String(e.data.url).startsWith(view.url)) void bridge.openLink(e.data.url).catch(() => {});
     };
     window.addEventListener("message", onMessage);
@@ -170,7 +170,7 @@ export function Screen() {
   const watching = mine && !elsewhere && !lost && !busy && !!status && !status.human;
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
-      if (!watching || e.source !== live.current?.contentWindow || e.data?.type !== "aos-desktop:click") return;
+      if (!watching || e.source !== live.current?.contentWindow || e.data?.type !== "aos-desktop-control:click") return;
       setHint(e.data.count === 1);
       if (e.data.count === 2) void take();
     };

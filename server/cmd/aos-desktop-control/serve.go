@@ -16,18 +16,21 @@ import (
 	"go.uber.org/zap"
 	"golang.org/x/sync/errgroup"
 
-	"github.com/AlmogBaku/aos-desktop/server/internal/callers"
-	"github.com/AlmogBaku/aos-desktop/server/internal/config"
-	"github.com/AlmogBaku/aos-desktop/server/internal/machine"
-	"github.com/AlmogBaku/aos-desktop/server/internal/mcpsrv"
-	"github.com/AlmogBaku/aos-desktop/server/internal/recording"
-	"github.com/AlmogBaku/aos-desktop/server/internal/session"
-	"github.com/AlmogBaku/aos-desktop/server/internal/view"
+	"github.com/AlmogBaku/aos-desktop-control/server/internal/callers"
+	"github.com/AlmogBaku/aos-desktop-control/server/internal/config"
+	"github.com/AlmogBaku/aos-desktop-control/server/internal/firewall"
+	"github.com/AlmogBaku/aos-desktop-control/server/internal/machine"
+	"github.com/AlmogBaku/aos-desktop-control/server/internal/mcpsrv"
+	"github.com/AlmogBaku/aos-desktop-control/server/internal/recording"
+	"github.com/AlmogBaku/aos-desktop-control/server/internal/session"
+	"github.com/AlmogBaku/aos-desktop-control/server/internal/view"
 )
 
 const (
 	sweepEvery = 15 * time.Second
-	purgeEvery = time.Hour
+	// firewallEvery is short: a restart of Docker takes the rules out.
+	firewallEvery = 5 * time.Second
+	purgeEvery    = time.Hour
 	// closeTimeout is for saving logins and ending recordings and containers. The service manager
 	// must wait longer than this (compose.yaml).
 	closeTimeout = 30 * time.Second
@@ -47,6 +50,9 @@ func serve(ctx context.Context, cfg config.Config) error {
 	}
 	console, err := os.ReadFile(filepath.Join(cfg.ConsoleDir, "index.html"))
 	if err != nil {
+		return err
+	}
+	if err := firewall.Apply(ctx); err != nil {
 		return err
 	}
 	docker, err := machine.NewDocker(ctx, cfg.MachineImage, machine.Limits{MemoryBytes: cfg.MemoryBytes, CPUs: cfg.MachineCPUs}, cfg.Features)
@@ -78,7 +84,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 	public.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = fmt.Fprintln(w, "ok") })
 	public.Handle("/", views)
 
-	log.Infow("aos-desktop started", "version", version, "callers", who.Len(), "max_machines", cfg.MaxMachines,
+	log.Infow("aos-desktop-control started", "version", version, "callers", who.Len(), "max_machines", cfg.MaxMachines,
 		"voice", voice, "public_url", cfg.PublicURL)
 
 	g, ctx := errgroup.WithContext(ctx)
@@ -86,6 +92,13 @@ func serve(ctx context.Context, cfg config.Config) error {
 	g.Go(func() error { return listen(ctx, cfg.MCPPort, mcpHandler) })
 	g.Go(func() error {
 		return every(ctx, sweepEvery, func() { sessions.Sweep(context.WithoutCancel(ctx), time.Now()) })
+	})
+	g.Go(func() error {
+		return every(ctx, firewallEvery, func() {
+			if err := firewall.Apply(ctx); err != nil && ctx.Err() == nil {
+				log.Errorw("the firewall is not in place", "error", err)
+			}
+		})
 	})
 	g.Go(func() error {
 		recordings.Purge(cfg.Retention, time.Now())
@@ -96,7 +109,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 	closing, cancel := context.WithTimeout(context.WithoutCancel(ctx), closeTimeout)
 	defer cancel()
 	sessions.Close(closing)
-	log.Infow("aos-desktop stopped")
+	log.Infow("aos-desktop-control stopped")
 	return err
 }
 

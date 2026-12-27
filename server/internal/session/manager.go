@@ -14,8 +14,8 @@ import (
 
 	"go.uber.org/zap"
 
-	"github.com/AlmogBaku/aos-desktop/server/internal/machine"
-	"github.com/AlmogBaku/aos-desktop/server/internal/recording"
+	"github.com/AlmogBaku/aos-desktop-control/server/internal/machine"
+	"github.com/AlmogBaku/aos-desktop-control/server/internal/recording"
 )
 
 var loginsRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)

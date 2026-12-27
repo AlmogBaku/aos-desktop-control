@@ -1,5 +1,5 @@
 #!/bin/sh
-# What a machine may reach: the internet, and nothing private. Two chains of our own, checked every 5 s:
+# What a machine may reach: the internet, and nothing private. Two chains of our own, checked every 5 s (firewall.go):
 #   AOS-MACHINES-IN  (from INPUT):       machines → this server   only answers to the server's own requests
 #   AOS-MACHINES-FWD (from DOCKER-USER): machines → link-local, private networks, the tailnet   refused
 set -u
@@ -28,7 +28,6 @@ apply() {
     want=$(desired)
     if [ "$(echo "$want" | grep '^-A')" != "$(live)" ]; then
         echo "$want" | $RESTORE --noflush || return 1
-        echo "[egress] rules applied"
     fi
     # A restart of Docker empties DOCKER-USER and leaves our chains, so the jumps are checked each time.
     $IPT -N DOCKER-USER 2>/dev/null || true
@@ -42,7 +41,4 @@ apply() {
     fi
 }
 
-while :; do
-    if apply; then touch /tmp/applied; else rm -f /tmp/applied; echo "[egress] failed, trying again in 5 s" >&2; fi
-    sleep 5
-done
+apply

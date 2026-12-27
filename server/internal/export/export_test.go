@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/AlmogBaku/aos-desktop/server/internal/export"
+	"github.com/AlmogBaku/aos-desktop-control/server/internal/export"
 )
 
 // loadFixture reads the testdata/<name> directory and stitches its layers.

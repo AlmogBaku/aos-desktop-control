@@ -16,10 +16,10 @@ import (
 	"github.com/gorilla/websocket"
 	"go.uber.org/zap"
 
-	"github.com/AlmogBaku/aos-desktop/server/internal/export"
-	"github.com/AlmogBaku/aos-desktop/server/internal/input"
-	"github.com/AlmogBaku/aos-desktop/server/internal/machine"
-	"github.com/AlmogBaku/aos-desktop/server/internal/records"
+	"github.com/AlmogBaku/aos-desktop-control/server/internal/export"
+	"github.com/AlmogBaku/aos-desktop-control/server/internal/input"
+	"github.com/AlmogBaku/aos-desktop-control/server/internal/machine"
+	"github.com/AlmogBaku/aos-desktop-control/server/internal/records"
 )
 
 const (

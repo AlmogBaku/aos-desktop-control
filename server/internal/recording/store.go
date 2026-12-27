@@ -14,7 +14,7 @@ import (
 
 	"go.uber.org/zap"
 
-	"github.com/AlmogBaku/aos-desktop/server/internal/export"
+	"github.com/AlmogBaku/aos-desktop-control/server/internal/export"
 )
 
 // Store is the folder that holds every recording: <Dir>/<ref>/<recording>/.

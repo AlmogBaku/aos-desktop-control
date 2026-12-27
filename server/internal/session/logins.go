@@ -9,7 +9,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/AlmogBaku/aos-desktop/server/internal/machine"
+	"github.com/AlmogBaku/aos-desktop-control/server/internal/machine"
 )
 
 // loginStore keeps the saved logins: <dir>/<owner>/<name>.json. Several browsers may use one name

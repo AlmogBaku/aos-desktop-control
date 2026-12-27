@@ -1,5 +1,5 @@
-/* aos-desktop recorder — shared redaction rules (API.md §7). Loaded in the content script and the background.
- * Every function is pure. Vector file: ../../vectors/redact.json (the server and desktopctl test it too). */
+/* aos-desktop-control recorder — shared redaction rules (API.md §7). Loaded in the content script and the background.
+ * Every function is pure. Vector file: ../../vectors/redact.json (the server tests it too). */
 (function (root) {
   "use strict";
   const SCHEMA_VERSION = 1;
