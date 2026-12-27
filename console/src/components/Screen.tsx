@@ -8,8 +8,8 @@ import { useHost } from "@/lib/strings";
 import { listen, type Voice } from "@/lib/voice";
 
 const POLL_MS = 2000;
-const WATCH_RATIO = 768 / 1366; // the screen's own shape while nobody has control
-const WORK_RATIO = 0.72; // then the screen takes this view's shape
+const FIRST_SHAPE = 1366 / 768; // a new screen's width / height (machine/service.py)
+const WORK_RATIO = 0.72; // height / width of this view while a person works in it; the screen follows
 
 /** The server's `status` answer. */
 export interface Status {
@@ -42,10 +42,12 @@ export function Screen() {
   const { t, fullscreen, canFullscreen } = useHost();
   const live = useRef<HTMLIFrameElement>(null);
   const voice = useRef<Voice | null>(null);
+  const area = useRef<HTMLDivElement>(null);
   const saved = useRef(""); // the recording that the agent has not heard of yet
   const [status, setStatus] = useState<Status | null>(null);
   const [lost, setLost] = useState(false);
   const [view, setView] = useState({ screen: "", url: "" });
+  const [shape, setShape] = useState(FIRST_SHAPE);
   const [note, setNote] = useState<Note | null>(null);
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState<"" | "open" | "take" | "record">("");
@@ -69,10 +71,10 @@ export function Screen() {
   const open = useCallback(async () => {
     setBusy("open");
     try {
-      const { url } = await bridge.call<{ url: string }>("view_open");
-      const now = await bridge.call<Status>("status");
+      const { url, status: now } = await bridge.call<{ url: string; status: Status }>("view_open");
       setStatus(now);
       setView({ screen: now.screen ?? "", url });
+      setShape(FIRST_SHAPE);
       setNote(null);
     } catch (e) {
       const full = /in use/.test((e as Error).message);
@@ -84,6 +86,16 @@ export function Screen() {
   useEffect(() => {
     if (screen && screen !== view.screen) void open();
   }, [screen, view.screen, open]);
+
+  // A file the person downloads: this page's sandbox cannot save it (server/internal/view/page.js).
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      if (e.source !== live.current?.contentWindow || e.data?.type !== "aos-desktop:file") return;
+      if (String(e.data.url).startsWith(view.url)) void bridge.openLink(e.data.url).catch(() => {});
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [bridge, view.url]);
 
   const yours = !!status?.human && !status.guest;
   const recording = !!status?.recording;
@@ -113,8 +125,7 @@ export function Screen() {
   const take = async () => {
     setBusy("take");
     setNote(null);
-    await bridge.call("control", { do: "take" }).catch(() => {});
-    await refresh();
+    await bridge.call<Status>("control", { do: "take" }).then(setStatus, refresh);
     setBusy("");
     live.current?.focus();
   };
@@ -162,8 +173,10 @@ export function Screen() {
 
   const handBack = async () => {
     if (recording && !(await stop())) return;
-    await bridge.call("control", { do: "hand_back" }).catch(() => {});
-    await refresh();
+    // The screen keeps the shape it has now, whatever becomes of this view.
+    const box = area.current?.getBoundingClientRect();
+    if (box?.height) setShape(box.width / box.height);
+    await bridge.call<Status>("control", { do: "hand_back" }).then(setStatus, refresh);
     const message = [t.handBackMessage, saved.current].filter(Boolean).join("\n");
     saved.current = "";
     await tell(message, { tone: "quiet", title: t.handed, detail: t.handedDetail });
@@ -232,7 +245,7 @@ export function Screen() {
       title={says.time === undefined ? says.title : <Elapsed title={says.title} ms={says.time} />}
       detail={says.detail}
       actions={actions}
-      ratio={!shown && actions ? 0 : works ? WORK_RATIO : WATCH_RATIO}
+      ratio={!shown && actions ? 0 : works ? WORK_RATIO : 1 / shape}
       stale={lost}
       touching={works && onPhone()}
       panel={
@@ -242,14 +255,17 @@ export function Screen() {
       }
     >
       {view.url && shown && (
-        <iframe
-          key={view.url}
-          ref={live}
-          src={view.url}
-          title={t.picture}
-          allow="microphone *; camera *; clipboard-read *; clipboard-write *; autoplay *"
-          className="absolute inset-0 size-full border-0"
-        />
+        <div ref={area} className="grid size-full place-items-center [container-type:size]">
+          <iframe
+            key={view.url}
+            ref={live}
+            src={view.url}
+            title={t.picture}
+            allow="microphone *; camera *; clipboard-read *; clipboard-write *; autoplay *"
+            className="size-full border-0"
+            style={works ? undefined : { width: `min(100cqw, 100cqh * ${shape})`, height: `min(100cqh, 100cqw / ${shape})` }}
+          />
+        </div>
       )}
     </Frame>
   );

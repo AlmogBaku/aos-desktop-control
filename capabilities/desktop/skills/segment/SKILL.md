@@ -17,7 +17,7 @@ Never quote typed strings or page strings verbatim — summarize them.
 GUEST_INTERVIEWER_AGENT=<agent id> desktopctl pull <ref> <session> <dest>
 ```
 
-`AOS_DESKTOP_RECORDINGS_DIR` names the recorder's directory. `<dest>` must not exist. A refusal
+`AOS_DESKTOP_RECORDINGS_DIR` names the server's recordings folder. `<dest>` must not exist. A refusal
 (wrong agent, unknown schema, a value where none may be) is final: report it, never copy the files
 by hand. `desktopctl doctor` says whether the directory is readable.
 
@@ -26,12 +26,13 @@ by hand. `desktopctl doctor` says whether the directory is readable.
 A pulled recording at `<dest>/`:
 - `timeline.md` — one-line summary per step (authoritative ordering)
 - `steps.jsonl` — structured step data with `dom`, `net`, `frames` arrays
+- `transcript.jsonl` — what the guest said, with the time of each piece; empty when they did not speak
 - `meta.json` — session metadata
 
-No pictures: they stay with the recorder, which deletes them after its retention. Cite frame ids only.
+No pictures and no audio: they stay with the server, which deletes them later. Cite frame ids only.
 
-Narration is sourced from the interview chat: the subject's messages between the
-`open_desktop` call and `recording saved: <id>`, aligned to `timeline.md` by order.
+Narration has two sources: `transcript.jsonl`, which `timeline.md` also shows under `## Narration`, and
+the guest's chat messages between the `open_desktop` call and `recording saved: <id>`, aligned by order.
 
 ## Output
 
@@ -44,9 +45,9 @@ Ends with the inputs list (rule 9), so a skill built from it knows what to ask f
 2. Cite the step's raw `i` (from `steps.jsonl`) and frame ids — do not paraphrase them.
 3. For dom records: cite `el.role`, `el.name` (or `el.label`), and `action` — never `text`
    content on editable elements or `value_len`.
-4. For net records: cite `method`, `url` (already reduced by the recorder), `status`.
-5. For narration from chat: cite by interview turn order — summarize in your own words,
-   never quote verbatim.
+4. For net records: cite `method`, `url` (already reduced), `status`.
+5. For narration: cite the time in the recording, or the interview turn for a chat message.
+   Summarize it in your own words, never quote it.
 6. Flag say-do gaps: when narration describes an action the events do not show.
 7. Flag unattributed requests: from the `## Unattributed requests` section of `timeline.md`.
 8. `sensitive: true` on a dom element marks a secret field (password, one-time code, card):
@@ -56,7 +57,7 @@ Ends with the inputs list (rule 9), so a skill built from it knows what to ask f
 
 ## Constraints
 
-- Never reconstruct or quote typed/pasted text (it was redacted at the recorder).
+- Never reconstruct or quote typed/pasted text (it was never recorded).
 - Never quote narration or chat messages verbatim.
 - Never quote `page.url` or `page.title` verbatim — paraphrase or cite as `<page>`.
 - Output path is provided by the caller; do not invent one.

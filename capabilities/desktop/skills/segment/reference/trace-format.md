@@ -1,27 +1,27 @@
 # Trace format reference
 
-
 ## Contents
 
 - Layer formats
 - Export layout (pull output)
 
-Extracted from API.md and . One hop — read this instead of the API contract.
+The contract is API.md in the repository; this is the part a reader needs.
 
 ## Layer formats
 
-### events.jsonl (input layer, from the RFB tap)
+### events.jsonl (the person's input)
 
 ```
-{v, t, type:"click"|"key"|"typed"|"clipboard"|"screenshot", x?, y?, button?, key?, len?, frame?}
+{v, t, type:"click"|"key"|"typed"|"clipboard"|"upload"|"download"|"screenshot", x?, y?, button?, key?, len?, frame?}
 ```
 
-- `typed` and `clipboard` carry `len` only (no text, no hash).
+- `typed`, `clipboard`, `upload` and `download` carry `len` only: no text, no hash, no file name.
+- No `len` on `typed` means a secret or an unknown field.
 - `key` ∈ {Enter, Tab, Escape, F1–F12, Shift, Control, Alt, Meta, Backspace, Delete,
   ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Home, End, PageUp, PageDown}
 - Printable keysyms only ever aggregate into `typed.len`, never appear as `key`.
 
-### dom.jsonl (from the extension via shim)
+### dom.jsonl (from the recorder extension)
 
 ```
 {v, t, t_browser, tab, frame_id, action:"click"|"type"|"select"|"toggle"|"submit"|"key",
@@ -65,11 +65,18 @@ Extracted from API.md and . One hop — read this instead of the API contract.
 
 ```
 {schema_version:1, session, ref, agentId, started_at, ended_at,
- geometry:[w,h], clock_offset_ms,
- layers:["input","dom","net","nav"], caps_hit:[...], name?, notes?}
+ clock_offset_ms, layers:["input","dom","net","nav","speech"], caps_hit:[...]}
 ```
 
-`inv_tid` may appear in older recordings — tolerate, do not require.
+`caps_hit` names what is missing: a limit, a piece of speech that did not become text, or `cut off` after a crash.
+
+### transcript.jsonl
+
+```
+{v, t, text}
+```
+
+One line per piece of speech. `t` is when the piece began.
 
 ## Export layout (pull output)
 
@@ -77,31 +84,31 @@ Extracted from API.md and . One hop — read this instead of the API contract.
 
 ```
 <dest>/
-  timeline.md       — human-readable timeline ( format)
-  steps.jsonl       — structured steps ( format)
+  timeline.md       — human-readable timeline
+  steps.jsonl       — structured steps
   events.jsonl      — input layer
   dom.jsonl         — dom layer
   net.jsonl         — net layer
   nav.jsonl         — nav layer
+  transcript.jsonl  — what the person said
   meta.json         — manifest
 ```
 
-The pictures (`frames/`) are not copied. They can show typed text, and the recorder deletes them after its
-retention.
+The pictures (`frames/`) and the audio are not copied. The server deletes them later.
 
-### steps.jsonl format ( )
+### steps.jsonl
 
 ```
-{v, i, t, action, dom, net:[...], frames:{before,after}, narration:[]}
+{v, i, t, action, dom, net:[...], frames:{before,after}, narration:[{t, text}]}
 ```
 
 - `i` is the 0-based step index (spine).
 - `dom` is the matching dom record (±150 ms) or `null` with `reason`.
 - `net` is the list of net records attributed to this step.
-- `frames` is `{before: "NNNNN.png", after: "NNNNN.png"}`.
-- `narration` is always `[]` in v0.3; narration is in the interview chat, not in the recording.
+- `frames` is `{before: "NNNNNN.png", after: "NNNNNN.png"}`.
+- `narration` is what the person said between this step and the next.
 
-### timeline.md format ( )
+### timeline.md
 
 ```
 # Recording <session>

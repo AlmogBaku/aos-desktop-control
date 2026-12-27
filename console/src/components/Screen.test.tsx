@@ -18,9 +18,9 @@ function chat(name?: string): Bridge {
     status: () => ({ ...server }),
     view_open: () => {
       server = { ...server, state: "screen", screen: "one" };
-      return { url: "https://desktop.test/view/" };
+      return { url: "https://desktop.test/view/", status: server };
     },
-    control: (a) => ((server = { ...server, human: a.do === "take", reason: "" }), {}),
+    control: (a) => (server = { ...server, human: a.do === "take", reason: "" }),
     record_start: () => ((server = { ...server, recording: "session-1" }), { session: "session-1" }),
     record_stop: () => ((server = { ...server, recording: undefined }), { session: "session-1" }),
   };
@@ -31,6 +31,7 @@ function chat(name?: string): Bridge {
       return tools[tool]!(args) as T;
     },
     say: async (text) => void said.push(text),
+    openLink: async () => {},
     setDisplayMode: async () => {},
     setHeight: () => {},
     context: () => undefined,

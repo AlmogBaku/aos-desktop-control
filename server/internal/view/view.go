@@ -3,7 +3,10 @@
 package view
 
 import (
+	"bytes"
+	_ "embed"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -30,6 +33,9 @@ const (
 	touchEvery = 20 * time.Second
 	maxMessage = 8 << 20 // a picture on the clipboard
 )
+
+//go:embed page.js
+var pageScript string
 
 var pathRe = regexp.MustCompile(`^/([0-9a-f]{32})(/.*)$`)
 
@@ -164,6 +170,9 @@ func (s *Server) pass(w http.ResponseWriter, r *http.Request, sess *session.Sess
 			p.Out.Host = m.Screen
 			p.Out.Header.Del("Origin") // checked above; Selkies would compare it with its own address
 			p.Out.Header.Del("Cookie")
+			if path == "/" {
+				p.Out.Header.Set("Accept-Encoding", "identity") // addScript reads it
+			}
 			p.Out.SetBasicAuth(user, m.Secret)
 		},
 		ModifyResponse: func(res *http.Response) error {
@@ -174,6 +183,9 @@ func (s *Server) pass(w http.ResponseWriter, r *http.Request, sess *session.Sess
 			res.Header.Del("Www-Authenticate")
 			res.Header.Set("Referrer-Policy", "no-referrer")
 			res.Header.Set("X-Content-Type-Options", "nosniff")
+			if path == "/" && res.StatusCode == http.StatusOK && r.Method == http.MethodGet {
+				return addScript(res)
+			}
 			if res.StatusCode < 300 {
 				switch k {
 				case upload:
@@ -189,6 +201,21 @@ func (s *Server) pass(w http.ResponseWriter, r *http.Request, sess *session.Sess
 		},
 	}
 	proxy.ServeHTTP(w, r)
+}
+
+// addScript puts page.js before every script of Selkies' page.
+func addScript(res *http.Response) error {
+	page, err := io.ReadAll(res.Body)
+	_ = res.Body.Close()
+	if err != nil {
+		return err
+	}
+	page = bytes.Replace(page, []byte("<head>"), []byte("<head><script>"+pageScript+"</script>"), 1)
+	res.Body = io.NopCloser(bytes.NewReader(page))
+	res.ContentLength = int64(len(page))
+	res.Header.Set("Content-Length", strconv.Itoa(len(page)))
+	res.Header.Del("Etag")
+	return nil
 }
 
 // uploaded is a file's size. A large file arrives in slices, and the last one tells.

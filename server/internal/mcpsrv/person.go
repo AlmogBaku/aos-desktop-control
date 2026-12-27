@@ -44,7 +44,8 @@ type (
 		Audio  string `json:"audio" jsonschema:"base64"`
 	}
 	addressOut struct {
-		URL string `json:"url"`
+		URL    string    `json:"url"`
+		Status statusOut `json:"status"`
 	}
 	statusOut struct {
 		State     string `json:"state"`            // closed, starting, headless or screen
@@ -131,39 +132,23 @@ func addPersonTools(s *mcp.Server, o Options) {
 			if _, err := sess.Open(ctx, machine.Screen, ""); err != nil {
 				return addressOut{}, err
 			}
-			return addressOut{URL: o.Views.Open(sess)}, nil
+			return addressOut{URL: o.Views.Open(sess), Status: status(o, sess)}, nil
 		})
 	personTool(s, o, "status", "What the desktop is doing.", byHandle,
 		func(_ context.Context, sess *session.Session, _ handleIn) (statusOut, error) {
-			st := sess.Status()
-			out := statusOut{
-				State: string(st.Mode), Guest: st.Guest, Human: st.Human, Reason: st.Reason, Page: st.URL,
-				Voice: o.Voice, KeepDays: o.KeepDays,
-			}
-			if m := sess.Screen(); m != nil {
-				out.Screen = m.ID[:min(12, len(m.ID))]
-			}
-			switch {
-			case st.Starting:
-				out.State = "starting"
-			case st.Mode == "":
-				out.State = "closed"
-			}
-			if st.Recorder != nil {
-				out.Recording, out.T = st.Recorder.ID, time.Since(st.Recorder.Started).Milliseconds()
-			}
-			return out, nil
+			return status(o, sess), nil
 		})
 	personTool(s, o, "control", "Take control of the desktop, or hand it back to the agent.",
 		func(in controlIn) string { return in.Handle },
-		func(ctx context.Context, sess *session.Session, in controlIn) (struct{}, error) {
+		func(ctx context.Context, sess *session.Session, in controlIn) (statusOut, error) {
+			err := errors.New("do must be take or hand_back")
 			switch in.Do {
 			case "take":
-				return struct{}{}, sess.Take(ctx)
+				err = sess.Take(ctx)
 			case "hand_back":
-				return struct{}{}, sess.HandBack(ctx)
+				err = sess.HandBack(ctx)
 			}
-			return struct{}{}, errors.New("do must be take or hand_back")
+			return status(o, sess), err
 		})
 	personTool(s, o, "record_start", "Start recording what the person does.", byHandle,
 		func(_ context.Context, sess *session.Session, _ handleIn) (recordingOut, error) {
@@ -201,4 +186,25 @@ func addPersonTools(s *mcp.Server, o Options) {
 			}
 			return struct{}{}, rec.Speech(time.Duration(in.At)*time.Millisecond, in.MIME, audio)
 		})
+}
+
+func status(o Options, sess *session.Session) statusOut {
+	st := sess.Status()
+	out := statusOut{
+		State: string(st.Mode), Guest: st.Guest, Human: st.Human, Reason: st.Reason, Page: st.URL,
+		Voice: o.Voice, KeepDays: o.KeepDays,
+	}
+	if m := sess.Screen(); m != nil {
+		out.Screen = m.ID[:min(12, len(m.ID))]
+	}
+	switch {
+	case st.Starting:
+		out.State = "starting"
+	case st.Mode == "":
+		out.State = "closed"
+	}
+	if st.Recorder != nil {
+		out.Recording, out.T = st.Recorder.ID, time.Since(st.Recorder.Started).Milliseconds()
+	}
+	return out
 }

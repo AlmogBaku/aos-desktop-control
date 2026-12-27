@@ -15,6 +15,8 @@ export interface Bridge {
   call<T>(tool: string, args?: Record<string, unknown>): Promise<T>;
   /** Writes in the chat as the person. */
   say(text: string): Promise<void>;
+  /** Opens an address outside this page's sandbox. */
+  openLink(url: string): Promise<void>;
   setDisplayMode(mode: "inline" | "fullscreen"): Promise<void>;
   /** The inline height this view needs; full screen ignores it. */
   setHeight(px: number): void;
@@ -77,6 +79,7 @@ export function createBridge(): Bridge {
       const r = await app.sendMessage({ role: "user", content: [{ type: "text", text }] });
       if (r.isError) throw new Error("the chat refused the message");
     },
+    openLink: async (url) => void (await app.openLink({ url })),
     setDisplayMode: async (mode) => void (await app.requestDisplayMode({ mode })),
     setHeight: (px) => {
       height = px;
