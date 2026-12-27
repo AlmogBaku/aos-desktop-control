@@ -5,6 +5,7 @@ Every request carries "Authorization: Bearer <MACHINE_SECRET>"; a page in this b
 GET  /health   answers once this service runs
 POST /start    {"state": ..., "url": ...} -> {"url", "title"}: starts the browser with a saved state
 GET  /state    -> the state to start another machine with: identity, cookies, site storage, address
+POST /zoom   {"percent": ...}: how large the browser on the screen draws everything
 POST /act      {"action": ..., ...} -> {"url", "title", ...} or {"error": "..."}
 GET  /records  WebSocket to the recorder extension: commands in, records out
 
@@ -17,6 +18,7 @@ import hmac
 import json
 import os
 import re
+import signal
 import traceback
 from pathlib import Path
 
@@ -81,9 +83,19 @@ class Screen:
         "CUPS_SERVER": str(WORK / "run/selkies-cups/cups.sock"),
     }
 
+    zoomer = None
+    ZOOM = WORK / "run/xsettingsd.conf"
+
+    def zoom(self, percent: int):
+        """Firefox follows this setting while it runs; pages then see a narrower window."""
+        self.ZOOM.write_text(f"Xft/DPI {percent * 96 * 1024 // 100}\n")
+        if self.zoomer:
+            self.zoomer.send_signal(signal.SIGHUP)
+
     async def _run(self, *cmd, env=None):
         proc = await asyncio.create_subprocess_exec(*map(str, cmd), env={**os.environ, **self.ENV, **(env or {})})
         TASKS.spawn(self._watch(proc, Path(cmd[0]).name))
+        return proc
 
     async def _watch(self, proc, name):
         code = await proc.wait()
@@ -102,6 +114,8 @@ class Screen:
         # Larger than the first size, so that the screen can follow the person's window.
         await self._run(TOOLS / "Xvfb", ":1", "-screen", "0", "2560x1600x24", "-nolisten", "tcp", "+extension", "RANDR")
         await self._ready(Path("/tmp/.X11-unix/X1"))
+        self.zoom(100)
+        self.zoomer = await self._run("xsettingsd", "-c", self.ZOOM)
         if "sound" in FEATURES:
             await self._run(
                 TOOLS / "pulseaudio", "-n", "--daemonize=no", "--exit-idle-time=-1", "--log-level=error",
@@ -350,6 +364,7 @@ class Records:
 
 BROWSER = web.AppKey("browser", Browser)
 RECORDS = web.AppKey("records", Records)
+SCREEN_KEY = web.AppKey("screen", Screen)
 
 
 @web.middleware
@@ -396,6 +411,11 @@ async def act(request: web.Request) -> web.Response:
     return await answer(request, request.app[BROWSER].act(await request.json()))
 
 
+async def zoom(request: web.Request) -> web.Response:
+    request.app[SCREEN_KEY].zoom((await request.json())["percent"])
+    return web.json_response({})
+
+
 async def state(request: web.Request) -> web.Response:
     return await answer(request, request.app[BROWSER].state())
 
@@ -421,7 +441,8 @@ async def life(app: web.Application):
     DOWNLOADS.mkdir(parents=True, exist_ok=True)
     await link.serve()
     if SCREEN:
-        await Screen().start()
+        app[SCREEN_KEY] = Screen()
+        await app[SCREEN_KEY].start()
     yield
     async with browser.lock:
         await browser.stop()
@@ -432,7 +453,7 @@ def application() -> web.Application:
     app.cleanup_ctx.append(life)
     app.add_routes([
         web.get("/health", health), web.post("/start", start), web.get("/state", state),
-        web.post("/act", act), web.get("/records", records),
+        web.post("/act", act), web.post("/zoom", zoom), web.get("/records", records),
     ])  # fmt: skip
     return app
 

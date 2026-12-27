@@ -25,6 +25,7 @@ type Machine struct {
 	storage json.RawMessage
 	acts    []map[string]any
 	texts   []string
+	zoom    int
 	block   chan struct{}
 }
 
@@ -48,6 +49,7 @@ func (b *Backend) Start(_ context.Context, name string, mode machine.Mode) (*mac
 	mux.HandleFunc("POST /start", f.start)
 	mux.HandleFunc("GET /state", f.state)
 	mux.HandleFunc("POST /act", f.act)
+	mux.HandleFunc("POST /zoom", f.zooms)
 	mux.HandleFunc("POST /api/computer-use", func(w http.ResponseWriter, _ *http.Request) { reply(w, map[string]any{"data": "iVBORw0KGgo="}) })
 	mux.HandleFunc("GET /api/websockets", f.live)
 	srv := httptest.NewServer(mux)
@@ -122,6 +124,18 @@ func (f *Machine) Texts() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]string{}, f.texts...)
+}
+
+// Zoom is how large its browser draws, in percent.
+func (f *Machine) Zoom() int { f.mu.Lock(); defer f.mu.Unlock(); return f.zoom }
+
+func (f *Machine) zooms(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Percent int }
+	_ = json.NewDecoder(r.Body).Decode(&in)
+	f.mu.Lock()
+	f.zoom = in.Percent
+	f.mu.Unlock()
+	reply(w, map[string]any{})
 }
 
 func (f *Machine) start(w http.ResponseWriter, r *http.Request) {

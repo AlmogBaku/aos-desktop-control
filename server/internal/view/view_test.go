@@ -85,6 +85,25 @@ func TestWhatAnAddressReaches(t *testing.T) {
 	}
 }
 
+func TestMobileLayoutOnlyInAPhonesView(t *testing.T) {
+	for _, x := range []struct {
+		name, msg string
+		dots      float64
+		want      int
+	}{
+		{"a phone", "r,1170x1992,primary", 3, 234},
+		{"its first size", `SETTINGS,{"scaling_dpi":288,"initialClientWidth":1170,"initialClientHeight":1992}`, 1, 234},
+		{"a phone on its side", "r,2532x1000,primary", 3, 100},
+		{"a laptop's chat", "r,660x476,primary", 1, 100},
+		{"a sharp laptop's chat", "r,1320x952,primary", 2, 100},
+		{"input", "kd,97", 3, 0},
+	} {
+		if got := zoomFor(x.msg, x.dots); got != x.want {
+			t.Errorf("%s: %d, want %d", x.name, got, x.want)
+		}
+	}
+}
+
 func TestInputNeedsControl(t *testing.T) {
 	v, s, b, addr := setUp(t)
 	ws, res, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(addr, "http")+"api/websockets", http.Header{"Origin": {v.PublicURL}})
@@ -108,14 +127,18 @@ func TestInputNeedsControl(t *testing.T) {
 			_ = ws.WriteMessage(websocket.TextMessage, []byte(m))
 		}
 	}
-	send("kd,97", "m,1,1,1,0", "cw,eA==", "r,660x560", "cmd,xterm", "whatever", "PAGE_SHOWN")
-	if m := got("PAGE_SHOWN"); len(m) != 1 {
+	send(`SETTINGS,{"scaling_dpi":288,"initialClientWidth":1170,"initialClientHeight":1992}`)
+	send("kd,97", "m,1,1,1,0", "cw,eA==", "r,1170x1992", "cmd,xterm", "whatever", "PAGE_SHOWN")
+	if m := got("PAGE_SHOWN"); len(m) != 2 || b.Last().Zoom() != 100 {
 		t.Errorf("before take over Selkies got %q", m)
 	}
 	if err := s.Take(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	got("r,660x560") // the view's size waited for control
+	got("r,1170x1992") // the view's size waited for control
+	if z := b.Last().Zoom(); z != 234 {
+		t.Errorf("a phone's zoom is %d", z)
+	}
 	send("kd,97", "cmd,xterm", "START_VIDEO")
 	if m := got("START_VIDEO"); !slices.Contains(m, "kd,97") || slices.Contains(m, "cmd,xterm") {
 		t.Errorf("with control Selkies got %q", m)

@@ -93,6 +93,14 @@ func (m *Machine) Act(ctx context.Context, action map[string]any) (map[string]an
 	return m.post(ctx, m.Helper, "/act", action)
 }
 
+// Zoom sets how large the browser on the screen draws everything, in percent.
+func (m *Machine) Zoom(ctx context.Context, percent int) error {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	_, err := m.post(ctx, m.Helper, "/zoom", map[string]any{"percent": percent})
+	return err
+}
+
 // Use runs one action on the screen, in Anthropic's computer use vocabulary.
 func (m *Machine) Use(ctx context.Context, action map[string]any) (map[string]any, error) {
 	ctx, cancel := context.WithTimeout(ctx, actionTimeout)

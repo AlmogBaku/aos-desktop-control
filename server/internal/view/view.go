@@ -4,8 +4,10 @@ package view
 
 import (
 	"bytes"
+	"context"
 	_ "embed"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httputil"
@@ -32,6 +34,13 @@ const (
 	writeLimit = 10 * time.Second
 	touchEvery = 20 * time.Second
 	maxMessage = 8 << 20 // a picture on the clipboard
+
+	// In CSS pixels: a view narrower than phoneWidth gets the mobile layout, and narrowest is how
+	// narrow a page can get in this browser.
+	phoneWidth = 480
+	narrowest  = 500
+	// minShortSide is the smallest screen Selkies makes (machine/service.py).
+	minShortSide = 720
 )
 
 //go:embed page.js
@@ -268,7 +277,7 @@ func (s *Server) relay(w http.ResponseWriter, r *http.Request, v *view, m *machi
 	s.count(v, 1)
 	defer s.count(v, -1)
 
-	p := &person{session: v.session, up: up, size: map[string]string{}}
+	p := &person{session: v.session, machine: m, up: up, size: map[string]string{}}
 	v.session.Touch()
 	done := make(chan struct{})
 	go func() {
@@ -299,11 +308,14 @@ func (s *Server) relay(w http.ResponseWriter, r *http.Request, v *view, m *machi
 // person is the sending side of one live connection.
 type person struct {
 	session *session.Session
+	machine *machine.Machine
 	up      *websocket.Conn
 
 	mu     sync.Mutex
 	hidden bool
 	size   map[string]string // the view's size, until the person has control
+	dots   float64           // how many pixels this device has for each CSS pixel
+	zoom   int               // of the browser, in percent
 }
 
 func (p *person) send(kind int, msg []byte) error {
@@ -336,6 +348,7 @@ func (p *person) send(kind int, msg []byte) error {
 	case passes:
 		switch verb {
 		case "SETTINGS":
+			p.dots = dotsIn(text)
 			if !st.Human {
 				msg = standardSize(text)
 			}
@@ -360,8 +373,46 @@ func standardSize(text string) []byte {
 	return []byte(verb + "," + string(out))
 }
 
+func dotsIn(settings string) float64 {
+	var s struct {
+		DPI float64 `json:"scaling_dpi"`
+	}
+	_, body, _ := strings.Cut(settings, ",")
+	if json.Unmarshal([]byte(body), &s) != nil || s.DPI < 96 {
+		return 1
+	}
+	return s.DPI / 96
+}
+
+// zoomFor makes the page as narrow as a browser window gets when the view is a phone's, so that sites
+// show their mobile layout. Everything else sees the page at its own size.
+func zoomFor(msg string, dots float64) int {
+	var w, h float64
+	if n, _ := fmt.Sscanf(msg, "r,%fx%f", &w, &h); n != 2 {
+		var s struct{ InitialClientWidth, InitialClientHeight float64 }
+		body, ok := strings.CutPrefix(msg, "SETTINGS,")
+		if !ok || json.Unmarshal([]byte(body), &s) != nil {
+			return 0
+		}
+		w, h, dots = s.InitialClientWidth, s.InitialClientHeight, dotsIn(msg)
+	}
+	switch {
+	case w <= 0 || h <= 0:
+		return 0
+	case w/dots >= phoneWidth:
+		return 100
+	}
+	return int(max(w, w*minShortSide/min(w, h)) * 100 / narrowest)
+}
+
 // write is called with mu held.
 func (p *person) write(kind int, msg []byte) error {
+	if kind == websocket.TextMessage {
+		if z := zoomFor(string(msg), p.dots); z != 0 && z != p.zoom {
+			p.zoom = z
+			_ = p.machine.Zoom(context.Background(), z) // a machine that does not answer ends this connection too
+		}
+	}
 	_ = p.up.SetWriteDeadline(time.Now().Add(writeLimit))
 	return p.up.WriteMessage(kind, msg)
 }

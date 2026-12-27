@@ -72,6 +72,8 @@ The page `ui://desktop/console` (MCP Apps) calls them with the `handle` that the
 - its files (GET), the live connection (only from its own page), file uploads (only with control), downloads and prints;
 - from the person's side of the live connection: picture and sound control always, and keyboard, mouse, clipboard, files, microphone, camera and screen size only with control. A message type that is on no list is dropped (`server/internal/view/filter.go`).
 
+When the view is narrower than 480 CSS pixels, the server zooms the browser so that pages are about 500 wide and show their mobile layout. The browser still says that it is a desktop browser: a changed identity in the middle of a login looks like an attack.
+
 Running commands, Selkies' app catalogue, its session controls and its automation address answer 404.
 
 The server adds `page.js` to Selkies' page. The chat's sandbox may not read the clipboard or save files: the script takes pasted text from the browser's paste event, and asks the chat to open a file's address. The print dialog does not open in that sandbox; print to a PDF and download it.
