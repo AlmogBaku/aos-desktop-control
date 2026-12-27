@@ -1,0 +1,7 @@
+{"v":1,"t":900,"type":"screenshot","frame":"000000.png"}
+{"v":1,"t":1000,"type":"click","x":320,"y":240,"button":1}
+{"v":1,"t":1600,"type":"screenshot","frame":"000001.png"}
+{"v":1,"t":3000,"type":"typed","len":12}
+{"v":1,"t":4200,"type":"screenshot","frame":"000002.png"}
+{"v":1,"t":5000,"type":"key","key":"Enter"}
+{"v":1,"t":5500,"type":"screenshot","frame":"000003.png"}

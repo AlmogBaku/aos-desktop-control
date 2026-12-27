@@ -1,0 +1,749 @@
+{
+  "schema_version": 1,
+  "authored_from": "API.md §7 (rule), not the implementation",
+  "vectors": [
+    {
+      "fn": "reduceUrl",
+      "in": "https://app.example.com/orders/12345/items/550e8400-e29b-41d4-a716-446655440000;jsessionid=ABC?access_token=xyz&page=2#frag",
+      "out": "https://app.example.com/orders/{id}/items/{id};{id}?access_token=…&page=…"
+    },
+    {
+      "fn": "reduceUrl",
+      "in": "https://a.example/u/dGhpcy1pcy1hLXRva2Vu1234/x",
+      "out": "https://a.example/u/{id}/x"
+    },
+    {
+      "fn": "reduceUrl",
+      "in": "https://a.example/api/v2/items?sig=abc#t=1",
+      "out": "https://a.example/api/v2/items?sig=…"
+    },
+    {
+      "fn": "reduceUrl",
+      "in": "about:blank",
+      "out": "about:"
+    },
+    {
+      "fn": "reduceUrl",
+      "in": "https://a.example/",
+      "out": "https://a.example/"
+    },
+    {
+      "fn": "reduceUrl",
+      "in": "https://a.example/reports/quarterly-summary/2024",
+      "out": "https://a.example/reports/quarterly-summary/{id}"
+    },
+    {
+      "fn": "reduceUrl",
+      "in": "https://a.example/p/deadbeefdeadbeef",
+      "out": "https://a.example/p/{id}"
+    },
+    {
+      "fn": "reduceUrl",
+      "in": "https://a.example/x?code=1&state=2&code=3",
+      "out": "https://a.example/x?code=…&state=…"
+    },
+    {
+      "fn": "reduceUrl",
+      "in": "not a url",
+      "out": "invalid:"
+    },
+    {
+      "fn": "reduceUrl",
+      "in": "blob:https://a.example/550e8400-e29b-41d4-a716-446655440000",
+      "out": "blob:"
+    },
+    {
+      "fn": "reduceUrl",
+      "in": "https://a.example/team/internationalization1/x",
+      "out": "https://a.example/team/internationalization1/x"
+    },
+    {
+      "fn": "reduceUrl",
+      "in": "https://a.example/verify?3f9ac2b1d4e5f6a7b8c9d0e1",
+      "out": "https://a.example/verify?{id}=…"
+    },
+    {
+      "fn": "reduceUrl",
+      "in": "https://user:pw@a.example/x",
+      "out": "https://a.example/x"
+    },
+    {
+      "fn": "reduceUrl",
+      "in": "https://a.example/users/ada%40example.com/profile",
+      "out": "https://a.example/users/{id}/profile"
+    },
+    {
+      "fn": "reduceUrl",
+      "in": "https://a.example/mail/ada@example.com",
+      "out": "https://a.example/mail/{id}"
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "password",
+      "out": true
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "Passphrase",
+      "out": true
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "passcode",
+      "out": true
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "pwd",
+      "out": true
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "pin",
+      "out": true
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "PIN_code",
+      "out": true
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "api_key",
+      "out": true
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "apiKey",
+      "out": true
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "api-key",
+      "out": true
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "APIKEY",
+      "out": true
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "ssn",
+      "out": true
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "token_type",
+      "out": true
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "cvv",
+      "out": true
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "account_number",
+      "out": true
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "accountNumber",
+      "out": true
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "card_number",
+      "out": true
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "cardNumber",
+      "out": true
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "credit-card",
+      "out": true
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "creditCard",
+      "out": true
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "private_key",
+      "out": true
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "x-otp",
+      "out": true
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "one_time_code",
+      "out": true
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "verification code",
+      "out": true
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "authorization",
+      "out": true
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "auth",
+      "out": true
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "bearer",
+      "out": true
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "csrf_token",
+      "out": true
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "session_id",
+      "out": true
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "signature",
+      "out": true
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "secret",
+      "out": true
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "user",
+      "out": false
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "email",
+      "out": false
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "shipping",
+      "out": false
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "qty",
+      "out": false
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "customer",
+      "out": false
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "items",
+      "out": false
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "spinner",
+      "out": false
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "authority_level",
+      "out": false
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "compassion",
+      "out": false
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "pinned_note",
+      "out": false
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "passenger",
+      "out": false
+    },
+    {
+      "fn": "skeleton",
+      "in": {
+        "customer": "Ada",
+        "password": "p",
+        "items": [
+          {
+            "sku": "a",
+            "qty": 1
+          },
+          {
+            "sku": "b",
+            "price": 2
+          }
+        ],
+        "user@x.com": 1,
+        "meta": {
+          "token": "t"
+        }
+      },
+      "out": {
+        "customer": "string",
+        "items": [
+          {
+            "sku": "string",
+            "qty": "number",
+            "price": "number"
+          }
+        ],
+        "<dynamic-key>": "number",
+        "meta": {}
+      }
+    },
+    {
+      "fn": "skeleton",
+      "in": {
+        "a": {
+          "b": {
+            "c": {
+              "d": {
+                "e": {
+                  "f": {
+                    "g": {
+                      "h": {
+                        "i": 1
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "out": {
+        "a": {
+          "b": {
+            "c": {
+              "d": {
+                "e": {
+                  "f": {
+                    "g": {
+                      "h": "…"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "fn": "skeleton",
+      "in": [],
+      "out": []
+    },
+    {
+      "fn": "skeleton",
+      "in": [
+        1,
+        2,
+        3
+      ],
+      "out": [
+        "number"
+      ]
+    },
+    {
+      "fn": "skeleton",
+      "in": "str",
+      "out": "string"
+    },
+    {
+      "fn": "skeleton",
+      "in": null,
+      "out": "null"
+    },
+    {
+      "fn": "skeleton",
+      "in": {
+        "": 1,
+        "ok-key_$": true
+      },
+      "out": {
+        "<dynamic-key>": "number",
+        "ok-key_$": "boolean"
+      }
+    },
+    {
+      "fn": "capText",
+      "in": "  hello\n\tworld xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "out": "hello world xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…"
+    },
+    {
+      "fn": "capText",
+      "in": "",
+      "out": ""
+    },
+    {
+      "fn": "capText",
+      "in": null,
+      "out": ""
+    },
+    {
+      "fn": "capText",
+      "in": "tab\therenbsp end",
+      "out": "tab here nbsp end"
+    },
+    {
+      "fn": "capText",
+      "in": "```closing fence```",
+      "out": "```closing fence```"
+    },
+    {
+      "fn": "capText",
+      "in": "bidi‮evil​zw﻿bom",
+      "out": "bidi evil zw bom"
+    },
+    {
+      "fn": "capText",
+      "in": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+      "out": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀…"
+    },
+    {
+      "fn": "reduceFormData",
+      "in": {
+        "user": [
+          "a"
+        ],
+        "password": [
+          "b"
+        ],
+        "credit-card": [
+          "c"
+        ],
+        "qty": [
+          "1"
+        ],
+        "weird key!": [
+          "z"
+        ]
+      },
+      "out": {
+        "kind": "form",
+        "fields": [
+          "user",
+          "qty",
+          "<dynamic-key>"
+        ]
+      }
+    },
+    {
+      "fn": "headerNames",
+      "in": [
+        {
+          "name": "Authorization",
+          "value": "x"
+        },
+        {
+          "name": "Cookie",
+          "value": "y"
+        },
+        {
+          "name": "authorization",
+          "value": "z"
+        }
+      ],
+      "out": [
+        "authorization",
+        "cookie"
+      ]
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "business_name",
+      "out": false
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "businessName",
+      "out": false
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "witness_name",
+      "out": false
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "spot_price",
+      "out": false
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "phone_time",
+      "out": false
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "address",
+      "out": false
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "class_number",
+      "out": false
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "author",
+      "out": false
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "authority_level",
+      "out": false
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "footprint",
+      "out": false
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "passcode",
+      "out": true
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "PIN",
+      "out": true
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "x-otp",
+      "out": true
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "OTP_code",
+      "out": true
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "ssn",
+      "out": true
+    },
+    {
+      "fn": "isSensitiveKey",
+      "in": "SSN",
+      "out": true
+    },
+    {
+      "fn": "reduceToken",
+      "in": "user-12345",
+      "out": "user-{n}"
+    },
+    {
+      "fn": "reduceToken",
+      "in": "row-ada@example.com",
+      "out": "{id}"
+    },
+    {
+      "fn": "reduceToken",
+      "in": "save-button",
+      "out": "save-button"
+    },
+    {
+      "fn": "reduceToken",
+      "in": "550e8400-e29b-41d4-a716-446655440000",
+      "out": "{id}"
+    },
+    {
+      "fn": "reduceToken",
+      "in": "",
+      "out": ""
+    },
+    {
+      "fn": "reduceToken",
+      "in": "order-2024-09",
+      "out": "order-{n}-09"
+    },
+    {
+      "fn": "reduceUrl",
+      "in": "https://a.example/inv/INV-000123/print",
+      "out": "https://a.example/inv/INV-{n}/print"
+    },
+    {
+      "fn": "reduceUrl",
+      "in": "https://a.example/user12345/x",
+      "out": "https://a.example/user{n}/x",
+      "note": "digit run inside a segment → {n} (gate: segment-internal)"
+    },
+    {
+      "fn": "reduceUrl",
+      "in": "https://a.example/AbCdEf1234567890/y",
+      "out": "https://a.example/{id}/y",
+      "note": "16 chars with digits → {id}"
+    },
+    {
+      "fn": "skeleton",
+      "in": {
+        "k0": 0,
+        "k1": 1,
+        "k2": 2,
+        "k3": 3,
+        "k4": 4,
+        "k5": 5,
+        "k6": 6,
+        "k7": 7,
+        "k8": 8,
+        "k9": 9,
+        "k10": 10,
+        "k11": 11,
+        "k12": 12,
+        "k13": 13,
+        "k14": 14,
+        "k15": 15,
+        "k16": 16,
+        "k17": 17,
+        "k18": 18,
+        "k19": 19,
+        "k20": 20,
+        "k21": 21,
+        "k22": 22,
+        "k23": 23,
+        "k24": 24,
+        "k25": 25,
+        "k26": 26,
+        "k27": 27,
+        "k28": 28,
+        "k29": 29,
+        "k30": 30,
+        "k31": 31,
+        "k32": 32,
+        "k33": 33,
+        "k34": 34,
+        "k35": 35,
+        "k36": 36,
+        "k37": 37,
+        "k38": 38,
+        "k39": 39,
+        "k40": 40,
+        "k41": 41,
+        "k42": 42,
+        "k43": 43,
+        "k44": 44,
+        "k45": 45,
+        "k46": 46,
+        "k47": 47,
+        "k48": 48,
+        "k49": 49,
+        "k50": 50,
+        "k51": 51,
+        "k52": 52,
+        "k53": 53,
+        "k54": 54,
+        "k55": 55,
+        "k56": 56,
+        "k57": 57,
+        "k58": 58,
+        "k59": 59,
+        "k60": 60,
+        "k61": 61,
+        "k62": 62,
+        "k63": 63,
+        "k64": 64,
+        "k65": 65,
+        "k66": 66,
+        "k67": 67,
+        "k68": 68,
+        "k69": 69
+      },
+      "out": {
+        "k0": "number",
+        "k1": "number",
+        "k2": "number",
+        "k3": "number",
+        "k4": "number",
+        "k5": "number",
+        "k6": "number",
+        "k7": "number",
+        "k8": "number",
+        "k9": "number",
+        "k10": "number",
+        "k11": "number",
+        "k12": "number",
+        "k13": "number",
+        "k14": "number",
+        "k15": "number",
+        "k16": "number",
+        "k17": "number",
+        "k18": "number",
+        "k19": "number",
+        "k20": "number",
+        "k21": "number",
+        "k22": "number",
+        "k23": "number",
+        "k24": "number",
+        "k25": "number",
+        "k26": "number",
+        "k27": "number",
+        "k28": "number",
+        "k29": "number",
+        "k30": "number",
+        "k31": "number",
+        "k32": "number",
+        "k33": "number",
+        "k34": "number",
+        "k35": "number",
+        "k36": "number",
+        "k37": "number",
+        "k38": "number",
+        "k39": "number",
+        "k40": "number",
+        "k41": "number",
+        "k42": "number",
+        "k43": "number",
+        "k44": "number",
+        "k45": "number",
+        "k46": "number",
+        "k47": "number",
+        "k48": "number",
+        "k49": "number",
+        "k50": "number",
+        "k51": "number",
+        "k52": "number",
+        "k53": "number",
+        "k54": "number",
+        "k55": "number",
+        "k56": "number",
+        "k57": "number",
+        "k58": "number",
+        "k59": "number",
+        "k60": "number",
+        "k61": "number",
+        "k62": "number",
+        "k63": "number",
+        "…": "…"
+      },
+      "note": "boundary: 64 keys kept plus the … marker (65 entries) — the gates must accept exactly this"
+    }
+  ]
+}

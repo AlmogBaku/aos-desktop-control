@@ -1,0 +1,1 @@
+{"v":1,"t":1120,"t_browser":1070,"tab":1,"frame": 0,"req":"req-1","method":"POST","type":"xmlhttprequest","url":"https://api.orders.example.com/api/orders","initiator":"https://orders.example.com/orders/new","t_start":1100,"t_end":1300,"status":201,"req_headers":["content-type","accept"],"resp_headers":["content-type"],"resp_type":"json"}

@@ -1,0 +1,13 @@
+{
+  "manifest_version": 2,
+  "name": "aos-desktop recorder",
+  "version": "0.3.0",
+  "description": "Records DOM actions and page/XHR requests while an aos-desktop recording is open. Values never leave the page.",
+  "browser_specific_settings": { "gecko": { "id": "recorder@aos-desktop.local", "strict_min_version": "128.0" } },
+  "permissions": ["nativeMessaging", "webRequest", "webRequestBlocking", "webNavigation", "tabs", "<all_urls>"],
+  "background": { "scripts": ["redact.js", "background.js"], "persistent": true },
+  "content_scripts": [
+    { "matches": ["<all_urls>"], "js": ["lib/dom-accessibility-api.umd.js", "redact.js", "content.js"],
+      "all_frames": true, "match_about_blank": true, "run_at": "document_start" }
+  ]
+}

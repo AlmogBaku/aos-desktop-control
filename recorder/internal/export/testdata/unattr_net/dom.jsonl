@@ -1,0 +1,2 @@
+{"v":1,"t":1050,"t_browser":1000,"tab":1,"frame_id":0,"action":"click","page":{"top":true,"url":"https://app.example.com/form","title":"Form"},"el":{"role":"button","name":"Next","tag":"button"}}
+{"v":1,"t":5040,"t_browser":4990,"tab":1,"frame_id":0,"action":"key","page":{"top":true,"url":"https://app.example.com/form","title":"Form"},"el":{"role":"textbox","name":"Email","tag":"input"},"key":"Tab"}

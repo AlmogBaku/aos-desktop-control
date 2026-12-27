@@ -1,0 +1,1 @@
+{"v":1,"t":2500,"t_browser":2450,"tab":1,"frame_id":0,"action":"type","page":{"top":true,"url":"https://login.example.com/","title":"Sign in"},"el":{"role":"textbox","name":"Password","tag":"input","type":"password","sensitive":true},"kind":"password"}

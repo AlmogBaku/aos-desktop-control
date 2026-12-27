@@ -1,0 +1,10 @@
+{
+  "name": "aos-desktop-extension",
+  "private": true,
+  "devDependencies": {
+    "jsdom": "^25.0.0"
+  },
+  "scripts": {
+    "test": "node test/run.js && node test/content.test.js && node test/background.test.js"
+  }
+}

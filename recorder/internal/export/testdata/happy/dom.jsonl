@@ -1,0 +1,3 @@
+{"v":1,"t":1050,"t_browser":1000,"tab":1,"frame_id":0,"action":"click","page":{"top":true,"url":"https://orders.example.com/orders/new","title":"New Order"},"el":{"role":"button","name":"Save order","tag":"button"}}
+{"v":1,"t":2500,"t_browser":2450,"tab":1,"frame_id":0,"action":"type","page":{"top":true,"url":"https://orders.example.com/orders/new","title":"New Order"},"el":{"role":"textbox","name":"Customer name","tag":"input"},"value_len":12}
+{"v":1,"t":5080,"t_browser":5030,"tab":1,"frame_id":0,"action":"key","page":{"top":true,"url":"https://orders.example.com/orders/new","title":"New Order"},"el":{"role":"textbox","name":"Customer name","tag":"input"},"key":"Enter"}

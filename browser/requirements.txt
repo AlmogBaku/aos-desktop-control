@@ -1,0 +1,5 @@
+aiohttp==3.13.3
+camoucat==0.5.12
+camoucore==0.8.3
+fpgen==1.3.0
+playwright==1.62.0

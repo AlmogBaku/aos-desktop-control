@@ -1,0 +1,7 @@
+{
+  "name": "aos_desktop_recorder",
+  "description": "aos-desktop recorder shim — stdio bridge between the recording extension and the supervisor socket",
+  "path": "/opt/aos/shim",
+  "type": "stdio",
+  "allowed_extensions": ["recorder@aos-desktop.local"]
+}

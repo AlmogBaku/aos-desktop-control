@@ -1,0 +1,9 @@
+SPIKE/build/
+node_modules/
+*.xpi
+console/dist/
+console/node_modules/
+.env
+__pycache__/
+.venv/
+.pytest_cache/
