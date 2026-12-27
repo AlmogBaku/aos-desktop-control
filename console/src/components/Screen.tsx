@@ -23,6 +23,8 @@ export interface Status {
   guest: boolean;
   human: boolean;
   reason?: string;
+  /** The person wants to show the agent how something is done. */
+  teach: boolean;
   recording?: string;
   /** How long it has recorded, in ms. */
   t: number;
@@ -263,10 +265,12 @@ export function Screen() {
         <Button onClick={handBack} disabled={!!busy}>
           {t.handBack}
         </Button>
-        <Button ref={record} look="quiet" onClick={() => setConsent(true)} disabled={!!busy}>
-          <Circle className="fill-current" />
-          {t.record}
-        </Button>
+        {status.teach && (
+          <Button ref={record} look="quiet" onClick={() => setConsent(true)} disabled={!!busy}>
+            <Circle className="fill-current" />
+            {t.record}
+          </Button>
+        )}
       </>
     );
   } else {

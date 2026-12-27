@@ -26,6 +26,7 @@ type Machine struct {
 	acts    []map[string]any
 	texts   []string
 	zoom    int
+	toolbar bool
 	block   chan struct{}
 }
 
@@ -50,6 +51,7 @@ func (b *Backend) Start(_ context.Context, name string, mode machine.Mode) (*mac
 	mux.HandleFunc("GET /state", f.state)
 	mux.HandleFunc("POST /act", f.act)
 	mux.HandleFunc("POST /zoom", f.zooms)
+	mux.HandleFunc("POST /toolbar", f.toolbars)
 	mux.HandleFunc("POST /api/computer-use", func(w http.ResponseWriter, _ *http.Request) { reply(w, map[string]any{"data": "iVBORw0KGgo="}) })
 	mux.HandleFunc("GET /api/websockets", f.live)
 	srv := httptest.NewServer(mux)
@@ -128,6 +130,18 @@ func (f *Machine) Texts() []string {
 
 // Zoom is how large its browser draws, in percent.
 func (f *Machine) Zoom() int { f.mu.Lock(); defer f.mu.Unlock(); return f.zoom }
+
+// Toolbar reports whether its browser shows more than the page.
+func (f *Machine) Toolbar() bool { f.mu.Lock(); defer f.mu.Unlock(); return f.toolbar }
+
+func (f *Machine) toolbars(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Show bool }
+	_ = json.NewDecoder(r.Body).Decode(&in)
+	f.mu.Lock()
+	f.toolbar = in.Show
+	f.mu.Unlock()
+	reply(w, map[string]any{})
+}
 
 func (f *Machine) zooms(w http.ResponseWriter, r *http.Request) {
 	var in struct{ Percent int }

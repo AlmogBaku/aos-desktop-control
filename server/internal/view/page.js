@@ -1,14 +1,49 @@
 // Added to Selkies' page. The chat shows that page in a sandbox which may not read the clipboard or
 // save files, so paste comes from the browser's own paste event, and the chat opens a file's address.
+// It also makes a Mac's shortcuts work.
 (() => {
   if (parent === window) return;
-  const send = (type) => {
-    const e = new KeyboardEvent(type, { key: "v", code: "KeyV", ctrlKey: true, bubbles: true, cancelable: true });
+  const send = (type, key = "v", code = "KeyV", mods = { ctrlKey: true }) => {
+    const e = new KeyboardEvent(type, { key, code, ...mods, bubbles: true, cancelable: true });
     Object.defineProperty(e, "__selkiesClipReplay", { value: true }); // Selkies' mark for a key it held back for the clipboard
     window.dispatchEvent(e);
   };
   // Selkies' own text fields, such as its clipboard panel, paste by themselves.
   const field = (el) => el.id !== "overlayInput" && /^(INPUT|TEXTAREA)$/.test(el.tagName);
+
+  // A Mac's shortcuts, as the ones this Linux browser knows. Selkies alone sends Cmd as Alt until another
+  // key follows, and leaves Option+Left as Alt+Left, which goes back a page.
+  const MAC = {
+    cmd: { ArrowLeft: ["Home"], ArrowRight: ["End"], ArrowUp: ["Home", "ctrlKey"], ArrowDown: ["End", "ctrlKey"], BracketLeft: ["ArrowLeft", "altKey"], BracketRight: ["ArrowRight", "altKey"] },
+    option: { ArrowLeft: ["ArrowLeft", "ctrlKey"], ArrowRight: ["ArrowRight", "ctrlKey"], Backspace: ["Backspace", "ctrlKey"], Delete: ["Delete", "ctrlKey"] },
+  };
+  const tap = (key, code, mods) => (send("keydown", key, code, mods), send("keyup", key, code, mods));
+  const command = (down) => send(down ? "keydown" : "keyup", "Control", "ControlLeft", { ctrlKey: down });
+  const onMac = (e) => {
+    if (!e.isTrusted || field(e.target)) return;
+    const stop = () => (e.preventDefault(), e.stopImmediatePropagation());
+    if (e.key === "Meta") return stop(), command(e.type === "keydown");
+    if (e.type === "keyup" || /^(Shift|Control|Alt|CapsLock)/.test(e.code)) return;
+    if (e.metaKey && !e.ctrlKey && e.code !== "KeyV") {
+      stop();
+      const to = MAC.cmd[e.code];
+      if (!to && e.code !== "Backspace") return tap(e.key, e.code, { ctrlKey: true, shiftKey: e.shiftKey, altKey: e.altKey });
+      command(false);
+      if (to) tap(to[0], to[0], { [to[1]]: true, shiftKey: e.shiftKey });
+      else {
+        send("keydown", "Shift", "ShiftLeft", { shiftKey: true });
+        tap("Home", "Home", { shiftKey: true });
+        send("keyup", "Shift", "ShiftLeft", {});
+        tap("Backspace", "Backspace", {});
+      }
+      command(true);
+    } else if (e.altKey && !e.metaKey && !e.ctrlKey && MAC.option[e.code]) {
+      stop();
+      const [key, mod] = MAC.option[e.code];
+      tap(key, key, { [mod]: true, shiftKey: e.shiftKey });
+    }
+  };
+  if (/Mac/.test(navigator.userAgent)) for (const type of ["keydown", "keyup"]) addEventListener(type, onMac, true);
 
   addEventListener(
     "keydown",

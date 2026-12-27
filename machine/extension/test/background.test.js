@@ -72,7 +72,9 @@ function makeBackground() {
       onCommitted: makeEvent("onCommitted"),
       onHistoryStateUpdated: makeEvent("onHistoryStateUpdated"),
     },
+    windows: { onCreated: makeEvent("windowCreated") },
     tabs: {
+      onRemoved: makeEvent("tabRemoved"),
       query: () => Promise.resolve([]),
       sendMessage: () => Promise.resolve(),
     },

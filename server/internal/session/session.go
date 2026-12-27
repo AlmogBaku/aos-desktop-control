@@ -35,6 +35,7 @@ type saved struct {
 	Logins   string    `json:"logins,omitempty"`
 	URL      string    `json:"url,omitempty"`
 	Shown    int       `json:"shown,omitempty"` // how many chat messages opened it for a person
+	Teach    bool      `json:"teach,omitempty"` // the person wants to show how it is done
 	LastUsed time.Time `json:"last_used"`
 }
 
@@ -68,6 +69,7 @@ type Status struct {
 	Starting bool
 	Human    bool
 	Reason   string
+	Teach    bool
 	Recorder *recording.Recorder
 	URL      string
 	Logins   string
@@ -79,7 +81,7 @@ func (s *Session) Status() Status {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st := Status{
-		Name: s.saved.Name, Guest: s.saved.Ref != "", Starting: s.starting, Human: s.human, Reason: s.reason,
+		Name: s.saved.Name, Guest: s.saved.Ref != "", Starting: s.starting, Human: s.human, Reason: s.reason, Teach: s.saved.Teach,
 		Recorder: s.rec, URL: s.saved.URL, Logins: s.saved.Logins, Shown: s.saved.Shown, LastUsed: s.saved.LastUsed,
 	}
 	if s.m != nil {
@@ -206,6 +208,7 @@ func (s *Session) run(ctx context.Context, mode machine.Mode) (restarted bool, e
 	s.m, s.mode, s.saved.URL, s.saved.LastUsed = m, mode, state.URL, time.Now()
 	s.mu.Unlock()
 	s.keep()
+	s.toolbar(ctx)
 	s.log.Infow("browser started", "mode", mode, "restarted", lost)
 	return lost, nil
 }
@@ -265,11 +268,24 @@ func (s *Session) Act(ctx context.Context, needsPage bool, do func(context.Conte
 	return out, restarted, err
 }
 
-// Ask keeps what the agent needs a person for; their view shows it.
-func (s *Session) Ask(reason string) {
+// Ask keeps what the agent needs a person for, and whether they show how it is done; their view shows it.
+func (s *Session) Ask(ctx context.Context, reason string, teach bool) {
 	s.mu.Lock()
-	s.reason = reason
+	s.reason, s.saved.Teach = reason, teach
 	s.mu.Unlock()
+	s.keep()
+	s.toolbar(ctx)
+}
+
+// toolbar gives the browser its tabs and address bar when the person has to find their own way in it.
+// Otherwise they see only the page.
+func (s *Session) toolbar(ctx context.Context) {
+	if m := s.Screen(); m != nil {
+		st := s.Status()
+		if err := m.Toolbar(ctx, st.Guest || st.Teach); err != nil {
+			s.log.Warnw("the toolbar did not change", "error", err)
+		}
+	}
 }
 
 // Take gives control to the person once the agent's running action has ended, so nothing of the

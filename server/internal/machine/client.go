@@ -101,6 +101,14 @@ func (m *Machine) Zoom(ctx context.Context, percent int) error {
 	return err
 }
 
+// Toolbar shows the browser on the screen with its tabs and address bar, or only the page.
+func (m *Machine) Toolbar(ctx context.Context, show bool) error {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	_, err := m.post(ctx, m.Helper, "/toolbar", map[string]any{"show": show})
+	return err
+}
+
 // Use runs one action on the screen, in Anthropic's computer use vocabulary.
 func (m *Machine) Use(ctx context.Context, action map[string]any) (map[string]any, error) {
 	ctx, cancel := context.WithTimeout(ctx, actionTimeout)

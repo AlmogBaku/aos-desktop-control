@@ -51,7 +51,9 @@ proof → say what you see and ask again. "A person has control" means the same 
 
 ## Learn from a recording
 
-The person can record while they have control, and explain aloud. On "recording saved: <name>/<session>",
+Only when the person wants to show you how something is done, call {{tool: desktop/ask_human}} with
+`teach: true`. They can then record while they have control, and explain aloud. Never set it for a login, a
+CAPTCHA or a payment. On "recording saved: <name>/<session>",
 call {{tool: desktop/recording_read}} with that recording. Its steps say what they did, and `Narration` why. Open a
 picture only when a step is unclear. Then say the steps back in your own words and ask about the gaps.
 What they typed is never in it: ask for the values the task needs.

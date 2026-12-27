@@ -31,6 +31,9 @@ what must I do, and what does the screen look like.
 
 ## Before a recording
 
+Record is there only for a guest, and for a person who wants to teach the agent (`teach`). A normal takeover does not
+offer it.
+
 Record opens the notice in the place of the picture, not in a dialog. It says what is recorded, that typed
 text can be seen in the pictures, who reads it, when pictures and audio are deleted, and who turns speech
 into text. The voice is a choice. Recording starts only from that notice.

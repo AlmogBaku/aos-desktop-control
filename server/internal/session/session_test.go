@@ -211,3 +211,29 @@ func TestPersonOrAgentNeverBoth(t *testing.T) {
 		t.Errorf("an action after hand back: %v", err)
 	}
 }
+
+func TestToolbarOnlyToTeach(t *testing.T) {
+	b, dir := &machinetest.Backend{}, t.TempDir()
+	s := open(t, manager(t, b, dir, 2), "a", "", "https://one.test/page")
+	show := func(s *Session) bool {
+		if _, err := s.Open(ctx, machine.Screen); err != nil {
+			t.Fatal(err)
+		}
+		return b.Last().Toolbar()
+	}
+	s.Ask(ctx, "Solve the CAPTCHA", false)
+	if show(s) {
+		t.Error("a takeover shows more than the page")
+	}
+	s.Ask(ctx, "Show me how", true)
+	if !b.Last().Toolbar() {
+		t.Error("the person who teaches has no toolbar")
+	}
+	again, err := manager(t, b, dir, 2).Find("a", s.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !show(again) {
+		t.Error("a new server forgot that the person teaches")
+	}
+}

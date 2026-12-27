@@ -112,12 +112,26 @@
     }
   });
 
-  // ---- protocol: {cmd:"record start", nonce, t0} | {cmd:"record stop"} ; we send records and {kind:"hello"} ----
+  // ---- windows: with or without the toolbar ----
+  let shape = null; // "fullscreen": only the page; the toolbar shows when the mouse touches the top
+  const fit = (w) => { if (shape) browser.windows.update(w.id, { state: shape }).catch(() => {}); };
+  browser.windows.onCreated.addListener(fit);
+  // A window whose last tab closes gets a new, empty one (service.py sets that, so that the browser goes
+  // on). It must not cover another window.
+  browser.tabs.onRemoved.addListener(async (_, info) => {
+    if (info.isWindowClosing) return;
+    const all = await browser.windows.getAll({ populate: true });
+    const left = all.find((w) => w.id === info.windowId);
+    if (all.length > 1 && left && left.tabs.length === 1 && /^about:(newtab|blank)$/.test(left.tabs[0].url)) browser.windows.remove(left.id);
+  });
+
+  // ---- protocol: {cmd:"window", state} | {cmd:"record start", nonce, t0} | {cmd:"record stop"} ; we send records and {kind:"hello"} ----
   function connect() {
     port = browser.runtime.connectNative(HOST);
     port.onMessage.addListener((m) => {
       if (!m || typeof m !== "object") return;
-      if (m.cmd === "record start") { nonce = String(m.nonce || ""); recording = true; attach(); broadcastMode(); port.postMessage({ v: R.SCHEMA_VERSION, layer: "ctl", ack: "start", nonce, t_browser: Date.now() }); }
+      if (m.cmd === "window") { shape = m.state; browser.windows.getAll().then((all) => all.forEach(fit)); }
+      else if (m.cmd === "record start") { nonce = String(m.nonce || ""); recording = true; attach(); broadcastMode(); port.postMessage({ v: R.SCHEMA_VERSION, layer: "ctl", ack: "start", nonce, t_browser: Date.now() }); }
       else if (m.cmd === "record stop") { const wasOn = recording; recording = false; detach(); broadcastMode(); if (wasOn) { try { port.postMessage({ v: R.SCHEMA_VERSION, layer: "ctl", ack: "stop", nonce, t_browser: Date.now() }); } catch (_) {} } nonce = null; }
     });
     port.onDisconnect.addListener(() => { recording = false; detach(); broadcastMode(); port = null; setTimeout(connect, 2000); });

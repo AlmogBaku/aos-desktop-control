@@ -38,6 +38,8 @@ An agent never gets a chat's key: with it, it could take control back from the p
 | `recording_read` | what a person recorded in the caller's browsers: the list, one recording, or one picture |
 | `open_desktop` | for interviewers: a desktop for the guest with this `ref`; the same `ref` gives the same desktop |
 
+`browser_show` and `ask_human` take `teach`: the person wants to show how something is done. Then their view offers to record, and the browser has its tabs and address bar. Without it they see only the page; the bar comes when the mouse touches the top.
+
 **Browsers and names.** Each browser is one container. It starts on the first call and is deleted when nobody has used it for `AOS_DESKTOP_IDLE_TIMEOUT`; a call, or a person who watches, is use. Its name works for `AOS_DESKTOP_RESUME_TTL` after the last use: a new container opens at the last address, and the answer says that typed text is lost. A name works only for the agent that opened it. Above `AOS_DESKTOP_MAX_MACHINES` open browsers, opening is refused.
 
 **Screens.** A browser without a screen moves to a new container to get one, and back. Its page is loaded again there, with the same logins and the same browser identity. Typed text and downloaded files are lost.

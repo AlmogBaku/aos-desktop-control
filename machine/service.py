@@ -6,6 +6,7 @@ GET  /health   answers once this service runs
 POST /start    {"state": ..., "url": ...} -> {"url", "title"}: starts the browser with a saved state
 GET  /state    -> the state to start another machine with: identity, cookies, site storage, address
 POST /zoom   {"percent": ...}: how large the browser on the screen draws everything
+POST /toolbar {"show": ...}: the browser on the screen with its tabs and address bar, or only the page
 POST /act      {"action": ..., ...} -> {"url", "title", ...} or {"error": "..."}
 GET  /records  WebSocket to the recorder extension: commands in, records out
 
@@ -64,11 +65,11 @@ def mask(snapshot: str, secrets: list[str]) -> str:
     return "\n".join(line(t) for t in snapshot.split("\n"))
 
 
-def unpinned(env: dict) -> dict:
-    """The identity without its window size: on a screen the window follows the person's view."""
+def unpinned(env: dict, *names: str) -> dict:
+    """The identity without the values whose names begin like this."""
     parts = sorted((k for k in env if k.startswith("CAMOU_CONFIG_")), key=lambda k: int(k.rsplit("_", 1)[1]))
     config = json.loads("".join(env[k] for k in parts))
-    config = {k: v for k, v in config.items() if not k.startswith(("window.outer", "window.inner", "window.screen"))}
+    config = {k: v for k, v in config.items() if not k.startswith(names)}
     return {**{k: v for k, v in env.items() if k not in parts}, "CAMOU_CONFIG_1": json.dumps(config)}
 
 
@@ -136,7 +137,7 @@ class Screen:
             f"--audio-enabled={on('sound')}", f"--microphone-enabled={on('microphone')}", "--microphone-on-start=false",
             f"--webcam-enabled={on('camera')}", "--webcam-on-start=false", f"--enable-clipboard={on('clipboard')}",
             f"--file-transfers={'upload,download' if 'files' in FEATURES else 'none'}", f"--file-manager-path={DOWNLOADS}",
-            f"--printing-enabled={on('printing')}", "--resize-min-short-side=720", "--gamepad-enabled=false", "--command-enabled=false", "--enable-sharing=false",
+            f"--printing-enabled={on('printing')}", "--mac-ctrl-click-as-right-click=true", "--resize-min-short-side=720", "--gamepad-enabled=false", "--command-enabled=false", "--enable-sharing=false",
             "--ui-show-logo=false", "--ui-sidebar-show-apps=false", "--ui-sidebar-show-sharing=false",
             "--ui-sidebar-show-gamepads=false", "--ui-sidebar-show-fullscreen=false", "--ui-title=Desktop",
             env={"SELKIES_BASIC_AUTH_USER": "machine", "SELKIES_BASIC_AUTH_PASSWORD": SECRET, "SELKIES_COMPUTER_USE_TOKEN": SECRET},
@@ -179,6 +180,9 @@ class Browser:
         options = camoucat.launch_options(
             headless=True, os="linux", canvas_noise=False, window=SIZE, addons=["/opt/recorder"], i_know_what_im_doing=True
         )
+        # Some identities draw everything larger; the person's view decides that (Screen.zoom).
+        options["firefox_user_prefs"].pop("layout.css.devPixelsPerPx", None)
+        options["env"] = unpinned(options["env"], "window.devicePixelRatio")
         return {"version": version, "options": options, "fonts": {f.name: f.read_text() for f in fonts.iterdir()}}
 
     async def start(self, state: dict | None = None):
@@ -189,13 +193,16 @@ class Browser:
         options = {**self.identity["options"], "user_data_dir": str(WORK / "profile"), "headless": not SCREEN, "no_viewport": True}
         options["firefox_user_prefs"] = {**options["firefox_user_prefs"], "ui.systemUsesDarkTheme": 0,
             "browser.quitShortcut.disabled": True, "browser.tabs.closeWindowWithLastTab": False,
+            "ui.key.menuAccessKeyFocuses": False,  # a Mac's Cmd key arrives as Alt first
         }  # fmt: skip
         if SCREEN:
-            options["env"] = {**unpinned(options["env"]), **Screen.ENV}
+            options["env"] = {**unpinned(options["env"], "window.outer", "window.inner", "window.screen"), **Screen.ENV}
         self.launcher = AsyncCamoucat(from_options=options, persistent_context=True, i_know_what_im_doing=True)
         context = await self.launcher.__aenter__()
         context.set_default_timeout(INPUT_TIMEOUT_MS)
         if state.get("storage"):
+            # Playwright does this in a window of its own, whose last tab becomes an empty one. The recorder
+            # extension closes that window. This is before _adopt, so the empty tab is never the active one.
             await context.set_storage_state(state["storage"])
         context.on("page", self._adopt)
         context.on("close", lambda _: self._ended())
@@ -340,12 +347,15 @@ class Records:
     def __init__(self):
         self.extension = None
         self.server = None
+        self.window = None  # what the extension must make of the browser's windows
 
     async def serve(self):
         await asyncio.start_unix_server(self._extension, str(WORK / "records.sock"), limit=32 * 1024)
 
     async def _extension(self, reader, writer):
         self.extension = writer
+        if self.window:
+            self.command(self.window)
         try:
             async for line in reader:
                 if self.server:
@@ -360,6 +370,11 @@ class Records:
     def command(self, text: str):
         if self.extension:
             self.extension.write(json.dumps(json.loads(text)).encode() + b"\n")
+
+
+    def toolbar(self, show: bool):
+        self.window = json.dumps({"cmd": "window", "state": "maximized" if show else "fullscreen"})
+        self.command(self.window)
 
 
 BROWSER = web.AppKey("browser", Browser)
@@ -416,6 +431,11 @@ async def zoom(request: web.Request) -> web.Response:
     return web.json_response({})
 
 
+async def toolbar(request: web.Request) -> web.Response:
+    request.app[RECORDS].toolbar((await request.json())["show"])
+    return web.json_response({})
+
+
 async def state(request: web.Request) -> web.Response:
     return await answer(request, request.app[BROWSER].state())
 
@@ -453,7 +473,8 @@ def application() -> web.Application:
     app.cleanup_ctx.append(life)
     app.add_routes([
         web.get("/health", health), web.post("/start", start), web.get("/state", state),
-        web.post("/act", act), web.post("/zoom", zoom), web.get("/records", records),
+        web.post("/act", act), web.post("/zoom", zoom),
+        web.post("/toolbar", toolbar), web.get("/records", records),
     ])  # fmt: skip
     return app
 

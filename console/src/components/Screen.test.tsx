@@ -49,7 +49,7 @@ beforeEach(() => {
   calls = [];
   said = [];
   refuses = false;
-  server = { state: "screen", screen: "one", shown: 1, guest: false, human: false, t: 0, keep_days: 14, voice: "api.openai.com" };
+  server = { state: "screen", screen: "one", shown: 1, guest: false, human: false, teach: false, t: 0, keep_days: 14, voice: "api.openai.com" };
   listen.mockReset().mockResolvedValue({ stop: async () => {} });
 });
 
@@ -67,6 +67,8 @@ it("says what the agent needs, and hands back with a message to the chat", async
   show(chat("m-1"));
   await screen.findByText("Log in to the bank");
   await press("Take over");
+  await screen.findByText("You have control");
+  expect(screen.queryByRole("button", { name: "Record" })).toBeNull(); // only to teach the agent
   await press("Done, hand back");
   await screen.findByText("Handed back");
   expect(calls).toEqual(["view_open", "control take", "control hand_back"]);
@@ -98,7 +100,7 @@ it("leaves the picture to a newer message until the person asks for it here", as
 });
 
 it("records nothing before the person agrees, and tells the agent on hand back", async () => {
-  server.human = true;
+  server = { ...server, human: true, teach: true };
   show(chat("m-1"));
   await press("Record");
   await screen.findByText(/deleted after 14 days/);

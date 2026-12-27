@@ -96,6 +96,7 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
         browser = self.app.app[service.BROWSER]
         js = "() => [navigator.userAgent, screen.width, navigator.hardwareConcurrency].join()"
         await self.start("/login")
+        await browser.page.evaluate("localStorage.setItem('a', 'b')")
         before = await browser.page.evaluate(js)
         async with self.http.get(self.api + "/state") as r:
             state = await r.json()
@@ -104,6 +105,7 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
         shutil.rmtree(service.WORK / "profile")
         await self.start("/who", state)
         self.assertIn("sid=abc", (await self.act("read"))["text"])
+        self.assertEqual(len((await self.act("tabs", do="list"))["tabs"]), 1)  # nothing covers the page
         self.assertEqual(await browser.page.evaluate(js), before)
 
     async def test_a_page_without_the_secret_gets_nothing(self):

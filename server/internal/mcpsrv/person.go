@@ -57,6 +57,7 @@ type (
 		Human     bool   `json:"human"`
 		Reason    string `json:"reason,omitempty"`
 		Page      string `json:"page,omitempty"`
+		Teach     bool   `json:"teach"` // the person wants to show the agent something: offer to record
 		Recording string `json:"recording,omitempty"`
 		T         int64  `json:"t"`
 		Voice     string `json:"voice,omitempty"` // who turns speech into text; empty: nobody does
@@ -194,7 +195,7 @@ func addPersonTools(s *mcp.Server, o Options) {
 func status(o Options, sess *session.Session) statusOut {
 	st := sess.Status()
 	out := statusOut{
-		State: string(st.Mode), Shown: st.Shown, View: o.Views.Newest(sess), Guest: st.Guest, Human: st.Human, Reason: st.Reason, Page: st.URL,
+		State: string(st.Mode), Shown: st.Shown, View: o.Views.Newest(sess), Guest: st.Guest, Human: st.Human, Reason: st.Reason, Teach: st.Teach, Page: st.URL,
 		Voice: o.Voice, KeepDays: o.KeepDays,
 	}
 	if m := sess.Screen(); m != nil {

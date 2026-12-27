@@ -31,8 +31,12 @@ type (
 		URL    string `json:"url,omitempty" jsonschema:"http or https address to open; leave out to stay on the page"`
 		Logins string `json:"logins,omitempty" jsonschema:"for a new browser: the name of a saved set of logins, such as shopping; browsers with the same name share it, and without a name nothing is saved"`
 	}
-	askIn struct {
+	showIn struct {
 		opening
+		Teach bool `json:"teach,omitempty" jsonschema:"true only when the person wants to show you how something is done: they can then record it"`
+	}
+	askIn struct {
+		showIn
 		Reason string `json:"reason" jsonschema:"one short sentence: what the person must do"`
 	}
 	refIn struct {
@@ -196,14 +200,14 @@ func addAgentTools(s *mcp.Server, o Options) {
 		false, func(named) map[string]any { return map[string]any{} })
 
 	opens(s, o, "browser_show", "Show the person a browser live in the chat, on a screen that they can take over. A browser without a screen gets one, with the same logins and page.",
-		func(in opening) (opening, string, error) { return in, "", nil })
+		func(in showIn) (showIn, string, error) { return in, "", nil })
 	opens(s, o, "ask_human", "Ask the person to do something in the browser, such as a CAPTCHA, a login, a code or a payment. It shows the browser as browser_show does. Then end your turn: they send a message when they are done.",
-		func(in askIn) (opening, string, error) {
+		func(in askIn) (showIn, string, error) {
 			reason := strings.TrimSpace(in.Reason)
 			if reason == "" || len(reason) > 500 {
-				return in.opening, "", errors.New("reason must be one short sentence")
+				return in.showIn, "", errors.New("reason must be one short sentence")
 			}
-			return in.opening, reason, nil
+			return in.showIn, reason, nil
 		})
 
 	mcp.AddTool(s, &mcp.Tool{Name: "go_headless", Description: "Close a browser's screen and go on without one, with the same logins and page."},
@@ -218,7 +222,7 @@ func addAgentTools(s *mcp.Server, o Options) {
 			return text("The browser goes on without a screen. The page was loaded again: read it before you use a ref."), nil, nil
 		})
 
-	mcp.AddTool(s, &mcp.Tool{Name: "desktop_look", Description: "Take a picture of a browser's whole screen, with its toolbar and dialogs. The browser must be on a screen (browser_show)."},
+	mcp.AddTool(s, &mcp.Tool{Name: "desktop_look", Description: "Take a picture of a browser's whole screen, with its dialogs. The browser must be on a screen (browser_show)."},
 		func(ctx context.Context, req *mcp.CallToolRequest, in named) (*mcp.CallToolResult, any, error) {
 			return onScreen(ctx, o, req, in, nil)
 		})
@@ -336,24 +340,24 @@ func act[In interface{ name() string }](s *mcp.Server, o Options, tool, desc str
 }
 
 // opens adds a tool that shows a browser to the person. ask gives the reason, when there is one.
-func opens[In any](s *mcp.Server, o Options, tool, desc string, ask func(In) (opening, string, error)) {
+func opens[In any](s *mcp.Server, o Options, tool, desc string, ask func(In) (showIn, string, error)) {
 	mcp.AddTool(s, &mcp.Tool{Name: tool, Description: desc, Meta: opensView("model")},
 		func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, viewOut, error) {
 			owner, err := caller(req, callers.Agent)
 			if err != nil {
 				return nil, viewOut{}, err
 			}
-			open, reason, err := ask(in)
+			show, reason, err := ask(in)
 			if err != nil {
 				return nil, viewOut{}, err
 			}
-			sess, note, err := open.open(ctx, o, owner, machine.Screen)
+			sess, note, err := show.open(ctx, o, owner, machine.Screen)
 			if err != nil {
 				return nil, viewOut{}, err
 			}
 			say := "The live view is open in the chat."
+			sess.Ask(ctx, reason, show.Teach)
 			if reason != "" {
-				sess.Ask(reason)
 				say = "The person was asked. End your turn now. They send a message when they are done."
 			}
 			return answer(nil, "name: "+sess.Name(), note, say), viewOut{Handle: sess.Handle(), Shown: sess.Show(), Name: sess.Name()}, nil
