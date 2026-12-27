@@ -5,6 +5,7 @@
 package callers
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
@@ -13,13 +14,17 @@ import (
 	"strings"
 )
 
+// Role is what a caller may do. A client with one key for its agent and its view has two.
 type Role int
 
 const (
-	Interviewer Role = iota + 1
+	Interviewer Role = 1 << iota
 	Host
 	Agent
 )
+
+// Has says whether r includes role.
+func (r Role) Has(role Role) bool { return r&role != 0 }
 
 type Caller struct {
 	Name string
@@ -41,7 +46,7 @@ type Set struct{ entries []entry }
 // Parse reads "<name>:<sha256-hex>,…" lists for every role. A name may appear once across all of them.
 func Parse(interviewers, hosts, agents string) (*Set, error) {
 	s := &Set{}
-	seen := map[string]bool{}
+	seen := map[string]int{} // a caller's place in entries
 	for _, part := range []struct {
 		list string
 		role Role
@@ -56,11 +61,16 @@ func Parse(interviewers, hosts, agents string) (*Set, error) {
 			if !ok || !nameRe.MatchString(name) || !hashRe.MatchString(hash) {
 				return nil, fmt.Errorf("%s: each entry must be <name>:<sha256 hex>, name [a-z0-9-]{1,64}", part.env)
 			}
-			if seen[name] {
-				return nil, fmt.Errorf("%s: caller %q listed twice", part.env, name)
-			}
-			seen[name] = true
 			raw, _ := hex.DecodeString(hash)
+			if i, ok := seen[name]; ok {
+				e := &s.entries[i]
+				if e.caller.Role.Has(part.role) || !bytes.Equal(e.hash, raw) {
+					return nil, fmt.Errorf("%s: caller %q listed twice", part.env, name)
+				}
+				e.caller.Role |= part.role
+				continue
+			}
+			seen[name] = len(s.entries)
 			s.entries = append(s.entries, entry{caller: Caller{Name: name, Role: part.role}, hash: raw})
 		}
 	}

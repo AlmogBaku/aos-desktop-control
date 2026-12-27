@@ -44,19 +44,19 @@ type Options struct {
 // Handler serves POST /mcp. Without a known key every request gets the same 404 as an unknown path,
 // so the port does not tell a stranger what it is.
 func Handler(o Options) http.Handler {
-	// Each role is shown its own tools. A host (the chat) sees all of them: it reads from the list
-	// which tools open a view. Every tool checks the role again.
+	// Each caller is shown its own tools. A caller that is only a host (the chat) sees all of them: it
+	// reads from the list which tools open a view. Every tool checks the role again.
 	servers := map[callers.Role]*mcp.Server{}
-	for _, role := range []callers.Role{callers.Interviewer, callers.Agent, callers.Host} {
+	for role := callers.Role(1); role <= callers.Interviewer|callers.Host|callers.Agent; role++ {
 		s := mcp.NewServer(&mcp.Implementation{Name: "aos-desktop", Version: o.Version}, nil)
 		addPage(s, o)
-		if role != callers.Agent {
+		if role == callers.Host || role.Has(callers.Interviewer) {
 			addGuestTool(s, o)
 		}
-		if role != callers.Interviewer {
+		if role == callers.Host || role.Has(callers.Agent) {
 			addAgentTools(s, o)
 		}
-		if role == callers.Host {
+		if role.Has(callers.Host) {
 			addPersonTools(s, o)
 		}
 		servers[role] = s
@@ -91,7 +91,7 @@ func caller(req *mcp.CallToolRequest, role callers.Role) (string, error) {
 		return "", errDenied
 	}
 	c, ok := req.Extra.TokenInfo.Extra["caller"].(callers.Caller)
-	if !ok || c.Name == "" || c.Role != role {
+	if !ok || c.Name == "" || !c.Role.Has(role) {
 		return "", errDenied
 	}
 	return c.Name, nil

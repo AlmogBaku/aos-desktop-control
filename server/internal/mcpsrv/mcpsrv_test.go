@@ -32,7 +32,7 @@ func hash(s string) string { h := sha256.Sum256([]byte(s)); return hex.EncodeToS
 
 func TestEachRoleHasItsOwnTools(t *testing.T) {
 	ctx, log, rec := context.Background(), zap.NewNop().Sugar(), &recording.Store{Dir: t.TempDir()}
-	set, err := callers.Parse("guest:"+hash("g"), "chat:"+hash("h"), "one:"+hash("a")+",two:"+hash("b"))
+	set, err := callers.Parse("guest:"+hash("g"), "chat:"+hash("h")+",both:"+hash("c"), "one:"+hash("a")+",two:"+hash("b")+",both:"+hash("c"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestEachRoleHasItsOwnTools(t *testing.T) {
 		out, _ := res.StructuredContent.(map[string]any)
 		return out, true
 	}
-	one, two, chat, guest := connect("a"), connect("b"), connect("h"), connect("g")
+	one, two, chat, guest, both := connect("a"), connect("b"), connect("h"), connect("g"), connect("c")
 
 	if res, err := http.Get(srv.URL + "/mcp"); err != nil || res.StatusCode != http.StatusNotFound {
 		t.Errorf("a stranger gets %v %v", res.StatusCode, err)
@@ -73,7 +73,7 @@ func TestEachRoleHasItsOwnTools(t *testing.T) {
 	for _, x := range []struct {
 		c          *mcp.ClientSession
 		has, lacks string
-	}{{one, "browser_open", "open_desktop"}, {one, "ask_human", "control"}, {guest, "open_desktop", "browser_open"}, {guest, "open_desktop", "view_open"}} {
+	}{{one, "browser_open", "open_desktop"}, {one, "ask_human", "control"}, {guest, "open_desktop", "browser_open"}, {guest, "open_desktop", "view_open"}, {both, "browser_open", "open_desktop"}} {
 		list, err := x.c.ListTools(ctx, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -102,5 +102,17 @@ func TestEachRoleHasItsOwnTools(t *testing.T) {
 	}
 	if _, ok := call(one, "browser_read", map[string]any{"name": name}); ok {
 		t.Error("the agent acts while a person has control")
+	}
+
+	// A client with one key: its agent opens the browser, and its view takes control.
+	shown, ok = call(both, "browser_show", map[string]any{"url": "https://both.test/"})
+	if !ok {
+		t.Fatal("browser_show failed with one key for both")
+	}
+	if _, ok := call(both, "control", map[string]any{"handle": shown["handle"], "do": "take"}); !ok {
+		t.Error("the person cannot take over with one key for both")
+	}
+	if _, ok := call(both, "browser_read", map[string]any{"name": shown["name"]}); ok {
+		t.Error("the agent acts while a person has control, with one key for both")
 	}
 }

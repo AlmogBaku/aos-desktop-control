@@ -21,7 +21,9 @@ Each caller sends its own key as `Authorization: Bearer …`. The server knows o
 | `AOS_DESKTOP_MCP_CLIENTS` | an interviewer | `open_desktop` (§2) |
 | `AOS_DESKTOP_MCP_HOSTS` | the chat | the tools of the person's view (§3), for any handle; the chat decides who may see a view |
 
-An agent never gets a chat's key: with it, it could take control back from the person.
+Most MCP clients have one connection, and so one key, for the agent and the view. Put the same `name:sha256` in `AOS_DESKTOP_MCP_AGENTS` and `AOS_DESKTOP_MCP_HOSTS`. The client then keeps the tools of the person's view away from the agent, as the MCP Apps standard requires (`visibility: ["app"]`).
+
+When the chat has a key of its own, never give it to the agent: with it, the agent could take control back from the person.
 
 ## 2. Tools for agents
 
