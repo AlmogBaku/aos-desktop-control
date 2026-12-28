@@ -1,6 +1,6 @@
 ---
 id: desktop
-version: 0.3.1
+version: 0.3.2
 tags: [infra]
 summary: Browsers for the agent, mostly without a screen, that the person can watch and take over in the chat for a CAPTCHA, a login or a code; and recordings in which a person shows how a task is done.
 mcps:

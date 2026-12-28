@@ -29,8 +29,16 @@ use one name for two use cases. Without `logins`, the browser starts clean and n
 
 ## Use a screen only for a reason
 
-- A person must do something → {{tool: desktop/ask_human}}.
-- They ask to look → {{tool: desktop/browser_show}}.
+**A link comes first.** When the person can open the page in their own browser, write the link in the chat
+and open nothing: a page you made ("show me"), or a sign-in that approves a command-line tool or an app.
+A screen is for work that must go on in *your* browser.
+
+A sign-in that ends on a `localhost` page goes by link too: your browser cannot reach that page either.
+Say that the last page will not open, and ask them to send you its address. Then request that address
+yourself on the machine where the tool waits.
+
+- A person must do something in your browser, and you go on from there → {{tool: desktop/ask_human}}.
+- They ask to see your browser → {{tool: desktop/browser_show}}.
 - The browser tools cannot reach it (a drawing, a drag, a map, a dialog of the browser) →
   {{tool: desktop/browser_show}}, then {{tool: desktop/desktop_look}} and {{tool: desktop/desktop_act}}.
 
@@ -39,7 +47,7 @@ changes, so type nothing important right before one.
 
 ## Ask the person
 
-For a CAPTCHA, a login, a code sent to them, or a payment detail. Try a CAPTCHA's checkbox once
+For a CAPTCHA, a login, a code sent to them, or a payment detail, on a site where you do the work. Try a CAPTCHA's checkbox once
 yourself; when a puzzle opens, ask.
 
 1. Give the browser's name, and the reason as one sentence that says what to do: "Log in to the bank, then hand back."

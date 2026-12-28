@@ -211,9 +211,9 @@ func addAgentTools(s *mcp.Server, o Options) {
 			return text("Closed."), nil, nil
 		})
 
-	opens(s, o, "browser_show", "Show the person a browser live in the chat, on a screen that they can take over. A browser without a screen gets one, with the same logins and page.",
+	opens(s, o, "browser_show", "Show the person a browser live in the chat, on a screen that they can take over. For a page they can open themselves, write its link in the chat instead. A browser without a screen gets one, with the same logins and page.",
 		func(in showIn) (showIn, string, error) { return in, "", nil })
-	opens(s, o, "ask_human", "Ask the person to do something in the browser, such as a CAPTCHA, a login, a code or a payment. It shows the browser as browser_show does. Then end your turn: they send a message when they are done.",
+	opens(s, o, "ask_human", "Ask the person to do something in your browser, when you go on in that page afterwards: a CAPTCHA, a login, a code or a payment. When they can do it in their own browser, such as approving a sign-in for a command-line tool, write the link in the chat instead. It shows the browser as browser_show does. Then end your turn: they send a message when they are done.",
 		func(in askIn) (showIn, string, error) {
 			reason := strings.TrimSpace(in.Reason)
 			if reason == "" || len(reason) > 500 {
