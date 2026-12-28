@@ -37,7 +37,8 @@ ok() { # what, the pattern that shows it, the answer
     if grep -qiE -- "$2" <<<"$3"; then echo "ok    $1"; else echo "FAIL  $1"; echo "$3" | head -20; exit 1; fi
 }
 name() { grep -oE 'm-[0-9a-f]{8}' <<<"$1" | head -1; }
-ref() { grep -E "$1" <<<"$2" | grep -oE 'ref=e[0-9]+' | head -1 | cut -d= -f2; }
+ref() { grep -E "$1" <<<"$2" | grep -oE 'ref=(f[0-9]+)?e[0-9]+' | head -1 | cut -d= -f2; }
+handle() { grep -oE '"handle":"[0-9a-f]{32}' | head -1 | cut -d'"' -f4; }
 site=https://the-internet.herokuapp.com
 
 start
@@ -50,7 +51,7 @@ call a browser_type "{\"name\":\"$A\",\"ref\":\"$(ref 'textbox.*Username' "$page
 out=$(call a browser_type "{\"name\":\"$A\",\"ref\":\"$(ref 'textbox.*Password' "$page")\",\"text\":\"SuperSecretPassword!\",\"submit\":true}")
 sleep 1
 ok "logged in without a screen" 'secure area' "$(call a browser_read "{\"name\":\"$A\"}")"
-H=$(call a ask_human "{\"name\":\"$A\",\"reason\":\"check\"}" | grep -oE '[0-9a-f]{32}' | head -1)
+H=$(call a ask_human "{\"name\":\"$A\",\"reason\":\"check\"}" | handle)
 ok "still logged in on the screen" 'secure area' "$(call a browser_read "{\"name\":\"$A\"}")"
 out=$(call a browser_open "{\"url\":\"$site/secure\"}"); N=$(name "$out")
 ok "no logins name: not logged in" 'login page' "$(call a browser_read "{\"name\":\"$N\"}")"
@@ -78,6 +79,33 @@ call host control "{\"handle\":\"$H\",\"do\":\"take\"}" >/dev/null
 ok "the agent waits while a person has control" 'a person has control' "$(call a browser_key "{\"name\":\"$A\",\"key\":\"Tab\"}")"
 call host control "{\"handle\":\"$H\",\"do\":\"hand_back\"}" >/dev/null
 ok "and goes on after Hand back" 'secure' "$(call a browser_key "{\"name\":\"$A\",\"key\":\"Tab\"}")"
+
+echo "== files"
+folder() { grep -oE 'http://[^ ]*/files/[0-9a-f]{32}/' <<<"$1" | head -1; }
+out=$(call a browser_open "{\"name\":\"$N\",\"url\":\"$site/upload\"}"); F=$(folder "$out")
+head -c 300000 /dev/urandom >"$T/a file.bin"
+ok "the agent puts a file in" '^saved$' "$(curl -s -T "$T/a file.bin" "$F")"
+page=$(call a browser_read "{\"name\":\"$N\"}")
+ok "a button that takes no file says so" 'does not ask for a file' "$(call a browser_upload "{\"name\":\"$N\",\"ref\":\"$(ref 'heading' "$page")\",\"file\":\"a file.bin\"}")"
+ok "a file outside the folder" 'no file with that name' "$(call a browser_upload "{\"name\":\"$N\",\"ref\":\"$(ref 'button "(Choose|Browse)' "$page")\",\"file\":\"../service.py\"}")"
+call a browser_upload "{\"name\":\"$N\",\"ref\":\"$(ref 'button "(Choose|Browse)' "$page")\",\"file\":\"a file.bin\"}" >"$T/up"
+page=$(call a browser_read "{\"name\":\"$N\"}")
+call a browser_click "{\"name\":\"$N\",\"ref\":\"$(ref 'button "Upload' "$page")\"}" >/dev/null; sleep 2
+ok "and the page gets it" 'File Uploaded' "$(cat "$T/up"; call a browser_read "{\"name\":\"$N\"}")"
+call a go_headless "{\"name\":\"$A\"}" >/dev/null
+call a browser_show "{\"name\":\"$N\",\"url\":\"$site/download\"}" >/dev/null
+curl -s -o "$T/back" "${F}a%20file.bin"
+ok "the same file is there on the screen" same "$(cmp "$T/a file.bin" "$T/back" && echo same)"
+page=$(call a browser_read "{\"name\":\"$N\"}"); before=$(curl -s "$F" | wc -l)
+call a browser_click "{\"name\":\"$N\",\"ref\":\"$(ref 'link ".*\.(txt|png|jpg|pdf|json|csv)' "$page")\"}" >/dev/null
+for _ in $(seq 20); do [ "$(curl -s "$F" | wc -l)" -gt "$before" ] && break; sleep 0.5; done
+ok "a download arrives in the folder" "^$((before + 1))$" "$(curl -s "$F" | wc -l)"
+ok "no folder without its key" 404 "$(curl -s -o /dev/null -w '%{http_code}' "${F%/*/}/$(printf '0%.0s' {1..32})/")"
+head -c 105000000 /dev/zero >"$T/large"
+ok "a file over 100 MB" 'larger than 100 MB' "$(curl -s -T "$T/large" "$F" 2>&1)"
+curl -s -m 1 --limit-rate 1M -T "$T/large" "${F}cut.bin" -H 'Content-Length: 90000000' >/dev/null 2>&1 || true; sleep 1
+ok "a file that was cut is not there" '^0$' "$(curl -s "$F" | grep -c cut.bin || true)"
+call a go_headless "{\"name\":\"$N\"}" >/dev/null
 
 echo "== what a browser reaches"
 C=$(docker ps -q --filter label=com.aos-desktop-control.machine="$A")

@@ -8,6 +8,8 @@ GET  /state    -> the state to start another machine with: identity, cookies, si
 POST /zoom   {"percent": ...}: how large the browser on the screen draws everything
 POST /toolbar {"show": ...}: the browser on the screen with its tabs and address bar, or only the page
 POST /act      {"action": ..., ...} -> {"url", "title", ...} or {"error": "..."}
+GET  /files    -> {"files": [{"name", "size"}]}: the browser's folder, the newest last
+GET  /files/<name>, PUT /files/<name>: one file's bytes
 GET  /records  WebSocket to the recorder extension: commands in, records out
 
 Who may act is the server's decision, not this file's. Input and page content are never logged.
@@ -19,14 +21,17 @@ import hmac
 import json
 import os
 import re
+import secrets
 import signal
 import traceback
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from aiohttp import WSMsgType, web
 from camoucat.async_api import AsyncCamoucat
 from camoucat import utils as camoucat
 from playwright.async_api import Error as PlaywrightError
+from playwright.async_api import TimeoutError as PlaywrightTimeout
 
 SECRET = os.environ.pop("MACHINE_SECRET", "")  # popped: nothing started from here may inherit it
 SCREEN = os.environ.get("MACHINE_MODE") == "screen"
@@ -112,6 +117,10 @@ class Screen:
 
     async def start(self):
         (WORK / "run").mkdir(mode=0o700)
+        # Puts the browser's folder in the side bar of every file window.
+        bookmarks = WORK / ".config/gtk-3.0/bookmarks"
+        bookmarks.parent.mkdir(parents=True, exist_ok=True)
+        bookmarks.write_text(f"file://{DOWNLOADS} Files\n")
         # Larger than the first size, so that the screen can follow the person's window.
         await self._run(TOOLS / "Xvfb", ":1", "-screen", "0", "2560x1600x24", "-nolisten", "tcp", "+extension", "RANDR")
         await self._ready(Path("/tmp/.X11-unix/X1"))
@@ -193,6 +202,7 @@ class Browser:
         options = {**self.identity["options"], "user_data_dir": str(WORK / "profile"), "headless": not SCREEN, "no_viewport": True}
         options["firefox_user_prefs"] = {**options["firefox_user_prefs"], "ui.systemUsesDarkTheme": 0,
             "browser.quitShortcut.disabled": True, "browser.tabs.closeWindowWithLastTab": False,
+            "dom.input.fallbackUploadDir": str(DOWNLOADS),  # where the file window opens
             "ui.key.menuAccessKeyFocuses": False,  # a Mac's Cmd key arrives as Alt first
         }  # fmt: skip
         if SCREEN:
@@ -233,7 +243,11 @@ class Browser:
         """The newest tab is the active one (a login pop-up must be seen); closing it goes back."""
         self.page = page
         page.on("close", self._tab_closed)
-        page.on("download", lambda d: TASKS.spawn(d.save_as(DOWNLOADS / Path(d.suggested_filename).name)))
+        page.on("download", lambda d: TASKS.spawn(self._download(d)))
+
+    async def _download(self, d):
+        async with arriving(Path(d.suggested_filename).name) as part:
+            await d.save_as(part)
 
     def _tab_closed(self, page):
         if self.context and page == self.page:
@@ -319,6 +333,18 @@ class Browser:
 
     async def do_select(self, a):
         await self._ref(a).select_option(a.get("values") or [])
+
+    async def do_upload(self, a):
+        path = DOWNLOADS / (a.get("file") or "")
+        if path.parent != DOWNLOADS or not path.is_file():
+            raise Refused("no file with that name in the browser's folder: put it there first")
+        try:
+            async with self.page.expect_file_chooser() as chooser:
+                await self._ref(a).click()
+            await (await chooser.value).set_files(path)
+        except PlaywrightTimeout:
+            raise Refused("that element does not ask for a file: give the ref of the page's upload button or file field")
+        await self._settle()
 
     async def do_scroll(self, a):
         await self.page.mouse.wheel(0, -600 if a.get("direction") == "up" else 600)
@@ -440,6 +466,47 @@ async def state(request: web.Request) -> web.Response:
     return await answer(request, request.app[BROWSER].state())
 
 
+@asynccontextmanager
+async def arriving(name: str):
+    """Where to write a file that is on its way: it gets its name when it is whole."""
+    part = DOWNLOADS / f".{secrets.token_hex(8)}"
+    try:
+        yield part
+        part.replace(DOWNLOADS / name)
+    finally:
+        part.unlink(missing_ok=True)
+
+
+async def files(request: web.Request) -> web.Response:
+    found = sorted((f for f in DOWNLOADS.iterdir() if f.is_file() and not f.name.startswith(".")), key=lambda f: f.stat().st_mtime)
+    return web.json_response({"files": [{"name": f.name, "size": f.stat().st_size} for f in found]})
+
+
+def filename(request: web.Request) -> str:
+    name = request.match_info["name"]
+    if name != Path(name).name or name.startswith("."):
+        raise web.HTTPNotFound()
+    return name
+
+
+async def get_file(request: web.Request) -> web.StreamResponse:
+    path = DOWNLOADS / filename(request)
+    if not path.is_file():
+        raise web.HTTPNotFound()
+    return web.FileResponse(path)
+
+
+async def put_file(request: web.Request) -> web.Response:
+    try:
+        async with arriving(filename(request)) as part:
+            with part.open("wb") as f:
+                async for piece in request.content.iter_chunked(1 << 20):
+                    f.write(piece)
+    except OSError as e:
+        return web.json_response({"error": f"the file was not saved: {e.strerror}"})
+    return web.json_response({})
+
+
 async def records(request: web.Request) -> web.WebSocketResponse:
     link = request.app[RECORDS]
     ws = web.WebSocketResponse(heartbeat=20, max_msg_size=16 * 1024)
@@ -475,6 +542,7 @@ def application() -> web.Application:
         web.get("/health", health), web.post("/start", start), web.get("/state", state),
         web.post("/act", act), web.post("/zoom", zoom),
         web.post("/toolbar", toolbar), web.get("/records", records),
+        web.get("/files", files), web.get("/files/{name}", get_file), web.put("/files/{name}", put_file),
     ])  # fmt: skip
     return app
 

@@ -1,8 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Selkies' window manager reads this: the browser fills the screen, and its dialogs keep their size. -->
+<!-- Selkies' window manager reads this: the browser fills the screen, and its dialogs keep their size,
+     except the file window: it is taller than the screen, so it fills it too. -->
 <openbox_config xmlns="http://openbox.org/3.4/rc">
   <applications>
     <application type="normal">
+      <maximized>yes</maximized>
+    </application>
+    <application role="GtkFileChooserDialog">
       <maximized>yes</maximized>
     </application>
   </applications>

@@ -10,7 +10,11 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/gorilla/websocket"
 )
@@ -21,8 +25,11 @@ const (
 	maxReply      = 64 << 20 // a browser's whole saved state
 )
 
-// ErrGone means that nothing answers at the machine's address any more.
-var ErrGone = errors.New("the browser is not answering")
+var (
+	// ErrGone means that nothing answers at the machine's address any more.
+	ErrGone   = errors.New("the browser is not answering")
+	ErrNoFile = errors.New("no file with that name")
+)
 
 // caller gives up early on an address where nothing is: a machine that ended does not refuse.
 var caller = &http.Client{Transport: &http.Transport{DialContext: (&net.Dialer{Timeout: 3 * time.Second}).DialContext}}
@@ -130,6 +137,58 @@ func (m *Machine) Records(ctx context.Context) (*websocket.Conn, error) {
 	return ws, nil
 }
 
+// File is one file in the browser's folder: what it downloads to and uploads from.
+type File struct {
+	Name string `json:"name"`
+	Size int64  `json:"size"`
+}
+
+// FileName reports whether a file in the folder can have this name.
+func FileName(name string) bool {
+	return name != "" && len(name) <= 200 && utf8.ValidString(name) && name[0] != '.' &&
+		!strings.ContainsFunc(name, func(r rune) bool { return r == '/' || r == '\\' || unicode.IsControl(r) })
+}
+
+// Files lists the folder, the newest file last.
+func (m *Machine) Files(ctx context.Context) ([]File, error) {
+	ctx, cancel := context.WithTimeout(ctx, actionTimeout)
+	defer cancel()
+	raw, err := m.do(ctx, http.MethodGet, m.Helper, "/files", nil)
+	if err != nil {
+		return nil, err
+	}
+	var out struct{ Files []File }
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, err
+	}
+	// A name comes from a website.
+	return slices.DeleteFunc(out.Files, func(f File) bool { return !FileName(f.Name) }), nil
+}
+
+// GetFile opens one file of the folder.
+func (m *Machine) GetFile(ctx context.Context, name string) (io.ReadCloser, int64, error) {
+	res, err := m.send(ctx, http.MethodGet, m.Helper, "/files/"+url.PathEscape(name), nil, 0)
+	if err != nil {
+		return nil, 0, err
+	}
+	if res.StatusCode != http.StatusOK {
+		_ = res.Body.Close()
+		return nil, 0, ErrNoFile
+	}
+	return res.Body, res.ContentLength, nil
+}
+
+// PutFile saves one file in the folder. size is -1 when it is not known.
+func (m *Machine) PutFile(ctx context.Context, name string, body io.Reader, size int64) error {
+	res, err := m.send(ctx, http.MethodPut, m.Helper, "/files/"+url.PathEscape(name), body, size)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = res.Body.Close() }()
+	_, err = result(res)
+	return err
+}
+
 func (m *Machine) post(ctx context.Context, host, path string, body any) (map[string]any, error) {
 	raw, err := m.do(ctx, http.MethodPost, host, path, body)
 	if err != nil {
@@ -141,20 +200,35 @@ func (m *Machine) post(ctx context.Context, host, path string, body any) (map[st
 
 func (m *Machine) do(ctx context.Context, method, host, path string, body any) ([]byte, error) {
 	var in io.Reader
+	size := 0
 	if body != nil {
 		b, err := json.Marshal(body)
 		if err != nil {
 			return nil, err
 		}
-		in = bytes.NewReader(b)
+		in, size = bytes.NewReader(b), len(b)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, "http://"+host+path, in)
+	res, err := m.send(ctx, method, host, path, in, int64(size))
 	if err != nil {
 		return nil, err
 	}
+	defer func() { _ = res.Body.Close() }()
+	return result(res)
+}
+
+func (m *Machine) send(ctx context.Context, method, host, path string, body io.Reader, size int64) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, method, "http://"+host+path, body)
+	if err != nil {
+		return nil, err
+	}
+	req.ContentLength = size
 	req.Header.Set("Authorization", "Bearer "+m.Secret)
 	req.Header.Set("Content-Type", "application/json")
 	res, err := caller.Do(req)
+	var large *http.MaxBytesError
+	if errors.As(err, &large) {
+		return nil, err
+	}
 	if err != nil {
 		var ue *url.Error
 		var dial *net.OpError
@@ -163,7 +237,11 @@ func (m *Machine) do(ctx context.Context, method, host, path string, body any) (
 		}
 		return nil, ErrGone
 	}
-	defer func() { _ = res.Body.Close() }()
+	return res, nil
+}
+
+// result reads an answer in JSON, which may say what went wrong.
+func result(res *http.Response) ([]byte, error) {
 	raw, err := io.ReadAll(io.LimitReader(res.Body, maxReply))
 	if err != nil {
 		return nil, ErrGone

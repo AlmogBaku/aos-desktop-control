@@ -5,6 +5,7 @@ package machinetest
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -27,6 +28,7 @@ type Machine struct {
 	texts   []string
 	zoom    int
 	toolbar bool
+	files   map[string][]byte
 	block   chan struct{}
 }
 
@@ -51,6 +53,9 @@ func (b *Backend) Start(_ context.Context, name string, mode machine.Mode) (*mac
 	mux.HandleFunc("GET /state", f.state)
 	mux.HandleFunc("POST /act", f.act)
 	mux.HandleFunc("POST /zoom", f.zooms)
+	mux.HandleFunc("GET /files", f.list)
+	mux.HandleFunc("GET /files/{name}", f.get)
+	mux.HandleFunc("PUT /files/{name}", f.put)
 	mux.HandleFunc("POST /toolbar", f.toolbars)
 	mux.HandleFunc("POST /api/computer-use", func(w http.ResponseWriter, _ *http.Request) { reply(w, map[string]any{"data": "iVBORw0KGgo="}) })
 	mux.HandleFunc("GET /api/websockets", f.live)
@@ -139,6 +144,41 @@ func (f *Machine) toolbars(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewDecoder(r.Body).Decode(&in)
 	f.mu.Lock()
 	f.toolbar = in.Show
+	f.mu.Unlock()
+	reply(w, map[string]any{})
+}
+
+func (f *Machine) list(w http.ResponseWriter, _ *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := []machine.File{}
+	for name, b := range f.files {
+		out = append(out, machine.File{Name: name, Size: int64(len(b))})
+	}
+	reply(w, map[string]any{"files": out})
+}
+
+func (f *Machine) get(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	b, ok := f.files[r.PathValue("name")]
+	f.mu.Unlock()
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	_, _ = w.Write(b)
+}
+
+func (f *Machine) put(w http.ResponseWriter, r *http.Request) {
+	b, err := io.ReadAll(r.Body)
+	if err != nil {
+		return
+	}
+	f.mu.Lock()
+	if f.files == nil {
+		f.files = map[string][]byte{}
+	}
+	f.files[r.PathValue("name")] = b
 	f.mu.Unlock()
 	reply(w, map[string]any{})
 }

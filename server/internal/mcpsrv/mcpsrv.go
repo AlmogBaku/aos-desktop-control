@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -73,14 +74,20 @@ func Handler(o Options) http.Handler {
 		return &auth.TokenInfo{UserID: c.Name, Extra: map[string]any{"caller": c}}, nil
 	}
 	inner := auth.RequireBearerToken(verify, &auth.RequireBearerTokenOptions{AllowMissingExpiration: true})(stream)
+	folders := files(o)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if strings.HasPrefix(r.URL.Path, filesPath) {
+			folders.ServeHTTP(w, r)
+			return
+		}
 		if _, ok := o.Callers.Verify(callers.FromHeader(r.Header.Get("Authorization"))); !ok || r.URL.Path != "/mcp" {
 			http.NotFound(w, r)
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+		r.Header.Set("Host", r.Host) // for folder: Go keeps it apart from the other headers
 		inner.ServeHTTP(w, r)
 	})
 }

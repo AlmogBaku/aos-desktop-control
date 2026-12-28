@@ -45,6 +45,9 @@ type Manager struct {
 // New reads the names of earlier sessions and ends the containers an earlier run left.
 func New(ctx context.Context, o Options) (*Manager, error) {
 	m := &Manager{Options: o, logins: loginStore{dir: filepath.Join(o.Dir, "logins")}, sessions: map[string]*Session{}, agents: map[string]int{}}
+	if err := os.RemoveAll(m.moving("")); err != nil {
+		return nil, err
+	}
 	ids, err := o.Backend.List(ctx)
 	if err != nil {
 		return nil, err
@@ -74,6 +77,9 @@ func New(ctx context.Context, o Options) (*Manager, error) {
 
 // add is called with mu held.
 func (m *Manager) add(rec saved) *Session {
+	if rec.Files == "" && rec.Ref == "" {
+		rec.Files = machine.Random(16)
+	}
 	s := &Session{
 		mgr: m, log: m.Log.With("session", rec.Name, "owner", rec.Owner), gate: make(chan struct{}, 1),
 		saved: rec, human: rec.Ref != "",
@@ -128,6 +134,18 @@ func (m *Manager) ByHandle(handle string) *Session {
 	defer m.mu.Unlock()
 	for _, s := range m.sessions {
 		if s.saved.Handle == handle {
+			return s
+		}
+	}
+	return nil
+}
+
+// ByFiles finds the session whose folder has this key.
+func (m *Manager) ByFiles(key string) *Session {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, s := range m.sessions {
+		if key != "" && s.saved.Files == key {
 			return s
 		}
 	}

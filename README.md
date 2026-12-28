@@ -54,6 +54,7 @@ Some tasks are easier to show than to explain. Press **Record**, do the task onc
 - 🤝 **You and your agent share one browser.** No second window, no copied cookies, no starting again.
 - 🔒 **Your secrets stay out of the chat.** You type them in the page. While you have control, the agent does not even get a screenshot.
 - 🔑 **Log in once.** Each kind of task can keep its own logins, apart from the others.
+- 📎 **Move files.** Your agent uploads a file to a website, and takes out what it downloads.
 - 📱 **Help from your phone.** The view fills the screen, and sites show their mobile layout.
 - 🪶 **Nothing runs until you need it.** Each task gets a fresh browser, which is deleted when nobody uses it.
 - 🧩 **Not tied to one chat.** It is built on the open [MCP Apps](https://github.com/modelcontextprotocol/ext-apps) standard, so your client and your agent are your choice.

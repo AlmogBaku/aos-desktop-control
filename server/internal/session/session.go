@@ -30,8 +30,9 @@ var (
 
 // saved is what stays on disk when the container ends.
 type saved struct {
-	Name     string    `json:"name"`   // what the agent calls it
-	Handle   string    `json:"handle"` // what a person's view calls it; the agent's tools do not take it
+	Name     string    `json:"name"`            // what the agent calls it
+	Handle   string    `json:"handle"`          // what a person's view calls it; the agent's tools do not take it
+	Files    string    `json:"files,omitempty"` // the key in the address of its folder; a guest's has none
 	Owner    string    `json:"owner"`
 	Ref      string    `json:"ref,omitempty"` // a guest's; then no agent tool reaches the session
 	Logins   string    `json:"logins,omitempty"`
@@ -104,6 +105,22 @@ func (s *Session) Show() int {
 	s.mu.Unlock()
 	s.keep()
 	return n
+}
+
+// FilesKey is the secret part of the address of the browser's folder.
+func (s *Session) FilesKey() string { return s.saved.Files }
+
+// Folder is the running container, for a file that the agent puts in or takes out. It counts as use.
+func (s *Session) Folder() (*machine.Machine, error) {
+	if s.Wanted() {
+		return nil, ErrHuman
+	}
+	m := s.current()
+	if m == nil {
+		return nil, ErrClosed
+	}
+	s.Touch()
+	return m, nil
 }
 
 // Touch counts as use: the idle time starts again.
@@ -196,6 +213,10 @@ func (s *Session) run(ctx context.Context, mode machine.Mode, person bool) (rest
 			return false, err
 		}
 	} else { // the new container takes the old one's place, with everything but the typed text
+		if err := s.takeFiles(ctx, old); err != nil {
+			s.log.Warnw("files were not copied", "error", err)
+			return false, errors.New("the browser's files could not be moved to the new one, so it stays as it is: try again")
+		}
 		state, err := old.State(ctx)
 		if err != nil {
 			s.drop(ctx)
@@ -231,6 +252,7 @@ func (s *Session) run(ctx context.Context, mode machine.Mode, person bool) (rest
 		return false, errors.New("the browser did not start: try again")
 	}
 	s.carry = nil
+	s.giveFiles(ctx, m)
 	s.mu.Lock()
 	s.m, s.mode, s.saved.URL, s.saved.LastUsed = m, mode, state.URL, time.Now()
 	s.mu.Unlock()

@@ -285,3 +285,30 @@ func TestToolbarOnlyToTeach(t *testing.T) {
 		t.Error("a new server forgot that the person teaches")
 	}
 }
+
+func TestFilesMoveToTheScreenAndBack(t *testing.T) {
+	m := manager(t, &machinetest.Backend{}, t.TempDir(), 1)
+	s := open(t, m, "a", "", "https://a.test/")
+	folder, err := s.Folder()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := folder.PutFile(ctx, "a b.pdf", strings.NewReader("bytes"), 5); err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []machine.Mode{machine.Screen, machine.Headless} {
+		if _, err := s.Open(ctx, mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if folder, err = s.Folder(); err != nil {
+		t.Fatal(err)
+	}
+	list, err := folder.Files(ctx)
+	if err != nil || len(list) != 1 || list[0] != (machine.File{Name: "a b.pdf", Size: 5}) {
+		t.Errorf("the folder has %v, %v", list, err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(m.Dir, "moving", "*")); len(left) != 0 {
+		t.Errorf("copies stay behind: %v", left)
+	}
+}

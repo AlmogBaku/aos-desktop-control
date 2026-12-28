@@ -58,6 +58,11 @@ type (
 		Ref    string   `json:"ref" jsonschema:"the list's ref from browser_read"`
 		Values []string `json:"values" jsonschema:"the options to choose, by value or by label"`
 	}
+	uploadIn struct {
+		named
+		Ref  string `json:"ref" jsonschema:"the ref of the page's upload button or file field, from browser_read"`
+		File string `json:"file" jsonschema:"the file's name in the browser's folder"`
+	}
 	scrollIn struct {
 		named
 		Direction string `json:"direction" jsonschema:"up or down"`
@@ -162,7 +167,7 @@ func browser(action string, args map[string]any) func(context.Context, *machine.
 }
 
 func addAgentTools(s *mcp.Server, o Options) {
-	mcp.AddTool(s, &mcp.Tool{Name: "browser_open", Description: "Open a page in a browser without a screen. For a page that search or fetch cannot read, or that you must see or use. Give the name of a browser you already have to go to the next page in it. The answer has the name, which every other tool takes."},
+	mcp.AddTool(s, &mcp.Tool{Name: "browser_open", Description: "Open a page in a browser without a screen. For a page that search or fetch cannot read, or that you must see or use. Give the name of a browser you already have to go to the next page in it. The answer has the name, which every other tool takes, and the address of the browser's folder (files): what it downloads is there, and what it uploads comes from there. `curl -T report.pdf <files>` puts a file in, `curl <files>` lists it, `curl -O <files>report.pdf` takes one out."},
 		func(ctx context.Context, req *mcp.CallToolRequest, in opening) (*mcp.CallToolResult, any, error) {
 			owner, err := caller(req, callers.Agent)
 			if err != nil {
@@ -177,7 +182,7 @@ func addAgentTools(s *mcp.Server, o Options) {
 				return nil, nil, err
 			}
 			delete(out, "tabs")
-			return answer(out, "name: "+sess.Name(), note), nil, nil
+			return answer(out, "name: "+sess.Name(), folder(req, sess), note), nil, nil
 		})
 
 	act(s, o, "browser_read", "Read the current page as text. Every element you can use has a ref, such as [ref=e12]. Password values are hidden.",
@@ -192,6 +197,8 @@ func addAgentTools(s *mcp.Server, o Options) {
 		true, func(in keyIn) map[string]any { return map[string]any{"key": in.Key} })
 	act(s, o, "browser_select", "Choose options in a drop-down list.",
 		true, func(in selectIn) map[string]any { return map[string]any{"ref": in.Ref, "values": in.Values} })
+	act(s, o, "browser_upload", "Give the page a file from the browser's folder. Many sites send it at once.",
+		true, func(in uploadIn) map[string]any { return map[string]any{"ref": in.Ref, "file": in.File} })
 	act(s, o, "browser_scroll", "Scroll the page by most of a screen.",
 		true, func(in scrollIn) map[string]any { return map[string]any{"direction": in.Direction} })
 	act(s, o, "browser_tabs", "List, switch or close tabs. A new tab becomes the current one by itself.",
@@ -271,6 +278,9 @@ func addAgentTools(s *mcp.Server, o Options) {
 					line += ", a person has control"
 				}
 				lines = append(lines, line+", last used "+st.LastUsed.Format("2006-01-02 15:04"))
+				if sess, err := o.Sessions.Find(owner, st.Name); err == nil && st.Mode != "" {
+					lines = append(lines, "  "+folder(req, sess))
+				}
 			}
 			if len(lines) == 0 {
 				lines = []string{"You have no browsers."}
@@ -372,7 +382,7 @@ func opens[In any](s *mcp.Server, o Options, tool, desc string, ask func(In) (sh
 			if reason != "" {
 				say = "The person was asked. End your turn now. They send a message when they are done."
 			}
-			return answer(nil, "name: "+sess.Name(), note, say), viewOut{Handle: sess.Handle(), Shown: sess.Show(), Name: sess.Name()}, nil
+			return answer(nil, "name: "+sess.Name(), folder(req, sess), note, say), viewOut{Handle: sess.Handle(), Shown: sess.Show(), Name: sess.Name()}, nil
 		})
 }
 

@@ -11,7 +11,7 @@ The server listens on this host only (`127.0.0.1`).
 | Port | Serves | Reached by |
 |---|---|---|
 | `AOS_DESKTOP_PORT` | the live view (`/<32 hex digits>/…`) and `GET /healthz` | the person's browser, through a TLS proxy that passes only the live view |
-| `AOS_DESKTOP_MCP_PORT` | `/mcp` (streamable HTTP, stateless) | agents and the chat, on this host |
+| `AOS_DESKTOP_MCP_PORT` | `/mcp` (streamable HTTP, stateless), and each browser's folder (`/files/<32 hex digits>/`, §2) | agents and the chat, on this host |
 
 Each caller sends its own key as `Authorization: Bearer …`. The server knows only the SHA-256 of a key. Without a valid key, or on any other path, the MCP port answers 404.
 
@@ -32,6 +32,7 @@ When the chat has a key of its own, never give it to the agent: with it, the age
 | `browser_open` | opens a browser without a screen, or a page in one that is open; answers with its `name` |
 | `browser_read` | the page as text; what can be used has a `ref`; secret fields read `••••` |
 | `browser_click` `browser_type` `browser_key` `browser_select` `browser_scroll` `browser_tabs` `browser_screenshot` | use the page |
+| `browser_upload` | gives the page a file from the browser's folder |
 | `browser_show` | gives the browser a screen and shows it in the chat |
 | `ask_human` | the same, and tells the person what they must do |
 | `browser_close` | closes a browser now; its name opens it again |
@@ -45,7 +46,17 @@ When the chat has a key of its own, never give it to the agent: with it, the age
 
 **Browsers and names.** Each browser is one container. It starts on the first call and is deleted when nobody has used it for `AOS_DESKTOP_IDLE_TIMEOUT`; a call, or a person who watches, is use. Its name works for `AOS_DESKTOP_RESUME_TTL` after the last use: a new container opens at the last address, and the answer says that typed text is lost. A name works only for the agent that opened it. One agent has at most 4 open, and everybody together `AOS_DESKTOP_MAX_MACHINES`; above that, opening is refused. A person who opens the view is held back only by the second.
 
-**Screens.** A browser without a screen moves to a new container to get one, and back. Its page is loaded again there, with the same logins and the same browser identity. Typed text and downloaded files are lost.
+**Screens.** A browser without a screen moves to a new container to get one, and back. Its page is loaded again there, with the same logins and the same browser identity. Typed text is lost.
+
+**Files.** Each browser has one folder: downloads land in it, and every file window opens in it. `browser_open` answers with its address, for the agent's own HTTP client:
+
+| Request | What it does |
+|---|---|
+| `GET <address>` | one line per file: its size, a tab, its name; the newest last |
+| `GET <address><name>` | the file |
+| `PUT <address><name>` | saves a file of at most 100 MB; one with the same name is replaced |
+
+The 128 random bits in the address are its only key, so it is as secret as a password. While a person has control, or the browser is closed, the answer is 409 with a sentence that says so. The folder moves with the browser to a screen and back, and is deleted when the browser closes. A guest's desktop has no address.
 
 **Logins.** `logins` names a saved set of cookies and site storage, when the browser is first opened. Browsers of one agent with the same `logins` share it; the last save wins. It is saved after Hand back and when the browser closes. Without a name, nothing is saved.
 
