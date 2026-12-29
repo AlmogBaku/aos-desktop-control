@@ -13,8 +13,10 @@ import (
 )
 
 const (
-	filesPath = "/files/"
-	maxFile   = 100 << 20
+	filesPath   = "/files/"
+	secretsPath = "/secrets/"
+	maxFile     = 100 << 20
+	maxSecret   = 10 << 10
 )
 
 // folder says where the browser's folder is: at the address the agent already uses for its tools.
@@ -35,7 +37,7 @@ func files(o Options) http.Handler {
 			}
 			m, err := sess.Folder()
 			if err == nil && name != "" && !machine.FileName(name) {
-				err = errors.New("a file name has at most 200 bytes, no / and no dot in front")
+				err = errors.New("a name has at most 200 bytes, no / and no dot in front")
 			}
 			if err == nil {
 				err = do(w, r, m)
@@ -44,7 +46,7 @@ func files(o Options) http.Handler {
 			switch {
 			case err == nil:
 			case errors.As(err, &large):
-				http.Error(w, fmt.Sprintf("the file is larger than %d MB", maxFile>>20), http.StatusRequestEntityTooLarge)
+				http.Error(w, fmt.Sprintf("larger than %d KB", large.Limit>>10), http.StatusRequestEntityTooLarge)
 			case errors.Is(err, machine.ErrNoFile):
 				http.Error(w, err.Error(), http.StatusNotFound)
 			default:
@@ -79,6 +81,13 @@ func files(o Options) http.Handler {
 	})
 	serve("PUT /files/{key}/{name}", func(w http.ResponseWriter, r *http.Request, m *machine.Machine) error {
 		if err := m.PutFile(r.Context(), r.PathValue("name"), http.MaxBytesReader(w, r.Body, maxFile), r.ContentLength); err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintln(w, "saved")
+		return nil
+	})
+	serve("PUT /secrets/{key}/{name}", func(w http.ResponseWriter, r *http.Request, m *machine.Machine) error {
+		if err := m.PutSecret(r.Context(), r.PathValue("name"), r.URL.Query().Get("site"), http.MaxBytesReader(w, r.Body, maxSecret)); err != nil {
 			return err
 		}
 		_, _ = fmt.Fprintln(w, "saved")

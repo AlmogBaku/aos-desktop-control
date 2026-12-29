@@ -9,6 +9,7 @@ GET  /state    -> the state to start another machine with: identity, cookies, si
 POST /zoom   {"percent": ...}: how large the browser on the screen draws everything
 POST /toolbar {"show": ...}: the browser on the screen with its tabs and address bar, or only the page
 POST /act      {"action": ..., ...} -> {"url", "title", ...} or {"error": "..."}
+PUT  /secrets/<name>?site=https://...   a value that browser_type can put into that site's fields; kept in memory only
 GET  /files    -> {"files": [{"name", "size"}]}: the browser's folder, the newest last
 GET  /files/<name>, PUT /files/<name>: one file's bytes
 GET  /records  WebSocket to the recorder extension: commands in, records out
@@ -18,6 +19,7 @@ Who may act is the server's decision, not this file's. Input and page content ar
 
 import asyncio
 import base64
+import difflib
 import hmac
 import json
 import os
@@ -27,6 +29,7 @@ import signal
 import traceback
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import quote, quote_plus, urlsplit
 
 from aiohttp import WSMsgType, web
 from camoucat.async_api import AsyncCamoucat
@@ -44,6 +47,10 @@ SIZE = (1366, 768)
 INPUT_TIMEOUT_MS = 8_000
 LOAD_TIMEOUT_MS = 15_000
 MAX_SNAPSHOT = 40_000
+MAX_CHANGES = 4_000  # characters; past this the agent had better read the page
+ANSWER_S = 3  # how long an action waits for the answers to what it made the page ask
+SCRIPT_S = 30
+DATA = {"xhr", "fetch", "document"}
 SECRET_FIELDS = 'input[type=password], input[autocomplete*="password"], input[autocomplete="one-time-code"]'
 
 
@@ -69,6 +76,24 @@ def mask(snapshot: str, secrets: list[str]) -> str:
         return text
 
     return "\n".join(line(t) for t in snapshot.split("\n"))
+
+
+def hide(text: str, values: list[str]) -> str:
+    """Hide these values wherever they are, also as a request writes them."""
+    for v in sorted({v for v in values if len(v) >= 4}, key=len, reverse=True):
+        for form in {v, json.dumps(v)[1:-1], json.dumps(v, ensure_ascii=False)[1:-1], quote(v, safe=""), quote_plus(v)}:
+            text = text.replace(form, "••••")
+    return text
+
+
+def origin(url: str) -> str:
+    u = urlsplit(url)
+    return f"{u.scheme}://{u.netloc}".lower()
+
+
+def short(text: str, n: int) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= n else text[:n] + "…"
 
 
 def unpinned(env: dict, *names: str) -> dict:
@@ -178,6 +203,11 @@ class Browser:
         self.lock = asyncio.Lock()
         self.question = None  # the page's dialog, while it may be open
         self.asked = asyncio.Event()
+        self.secrets = {}  # name: (site, value)
+        self.sent = {}  # host: its newest data request, for the headers of a saved login
+        self.requests, self.errors = [], []  # since the last answer that told them
+        self.fields = []  # the values of secret fields at the last action: a late request can hold them
+        self.seen = None  # the page as the agent knows it
 
     # -- life cycle ---------------------------------------------------------------------------
 
@@ -223,6 +253,9 @@ class Browser:
             # extension closes that window. This is before _adopt, so the empty tab is never the active one.
             await context.set_storage_state(state["storage"])
         context.on("page", self._adopt)
+        context.on("request", self._requested)
+        context.on("weberror", lambda e: self._failed(str(e.error)))
+        context.on("console", lambda m: m.type == "error" and self._failed(m.text))
         context.on("close", lambda _: self._ended())
         self.context = context
         self._adopt(context.pages[0] if context.pages else await context.new_page())
@@ -242,6 +275,10 @@ class Browser:
         if not self.context:
             raise Refused("the browser is not open")
         url = self.page.url if self.page else ""
+        if self.page and await self._answered():
+            self.fields += await self._secrets(strict=False)
+        # A person hands back now: what they sent, such as a password, is not for the agent.
+        self.requests, self.errors = [], []
         if not storage:
             return {"identity": self.identity, "url": url}
         if not await self._answered():
@@ -262,14 +299,21 @@ class Browser:
         page.on("dialog", self._asked)
 
     def _asked(self, dialog):
-        """A question of the page, such as "Are you sure?", stays on the screen for whoever is there. Without a screen the answer is no."""
+        """A question of the page, such as "Are you sure?", waits for the person at the screen or for the agent."""
         if dialog.type == "beforeunload":
             TASKS.spawn(dialog.accept())
-        elif SCREEN:
+        else:
             self.question = dialog
             self.asked.set()
-        else:
-            TASKS.spawn(dialog.dismiss())
+
+    def _failed(self, error: str):
+        self.errors = [*self.errors[-19:], error]
+
+    def _requested(self, request):
+        if request.resource_type in DATA:
+            self.requests = [*self.requests[-9:], request]
+            if request.resource_type != "document":
+                self.sent[urlsplit(request.url).hostname] = request
 
     async def _answered(self) -> bool:
         """The page stands still until its question is answered, and Playwright does not say when a person did that."""
@@ -309,25 +353,95 @@ class Browser:
             await self.start()
         elif not self.page:
             raise Refused("the browser is not open: call browser_open first")
-        if await self._answered():
+        if name == "answer" or await self._answered():
+            self.asked.clear()
             work, asked = asyncio.ensure_future(self._do(handler, a)), asyncio.ensure_future(self.asked.wait())
             await asyncio.wait({work, asked}, return_when=asyncio.FIRST_COMPLETED)
             asked.cancel()
             if work.done():
                 return work.result()
             work.cancel()
-        raise Refused(f"the page asks {self.question.message[:300]!r} and waits: answer it with desktop_look and desktop_act")
+        raise Refused(f"the page asks {self.question.message[:300]!r} and waits: answer it with browser_answer")
 
     async def _do(self, handler, a: dict) -> dict:
+        name, page = a["action"], self.page
+        if name in ("read", "screenshot", "tabs", "scroll", "login"):
+            extra = await handler(a) or {}
+            return {**await self.where(), **extra}
+        # What is secret now can be in a request that leaves the page.
+        fields = [] if name == "answer" else await self._secrets(strict=False)
+        secret, self.fields = self.fields + fields, fields or self.fields
         extra = await handler(a) or {}
-        return {**await self.where(), **extra}
+        filling = name == "select" or name == "type" and not a.get("submit")
+        news = await self._news(secret, 0.3 if filling else ANSWER_S)
+        if name != "open" and page == self.page and (name != "type" or a.get("submit")):
+            news += await self._changes()
+        return {**await self.where(), **extra, "news": news}
+
+    async def _news(self, secret: list[str], wait: float) -> list[str]:
+        """What the page asked its servers for since the last answer, and what went wrong in it."""
+        requests, errors, self.requests, self.errors = self.requests, self.errors, [], []
+        until = asyncio.get_running_loop().time() + wait
+        secret = secret + [v for _, v in self.secrets.values()]
+
+        def clean(text: str, n: int) -> str:
+            return short(hide(text, secret), n)
+
+        async def line(request) -> str:
+            says = f"{request.method} {clean(request.url, 300)}"
+            if request.method != "GET" and request.post_data:
+                says += f"\n  sent: {clean(request.post_data, 500)}"
+            try:
+                async with asyncio.timeout_at(until):
+                    response = await request.response()
+                    if request.resource_type == "document" and request.method == "GET" and (not response or response.status < 400):
+                        return ""  # the page itself is no news
+                    if not response:
+                        return f"{says}\n  failed: {request.failure}"
+                    says = says.replace("\n", f" -> {response.status}\n", 1) if "\n" in says else f"{says} -> {response.status}"
+                    if response.status >= 400 or request.method != "GET" and request.resource_type != "document":
+                        says += f"\n  answer: {clean(await response.text(), 500)}"
+            except TimeoutError:
+                says += "\n  no answer yet"
+            except (PlaywrightError, UnicodeDecodeError):  # the page moved on, or it is not text
+                pass
+            return says
+
+        lines = [f"request: {x}" for x in await asyncio.gather(*map(line, requests)) if x]
+        return lines + [f"page error: {clean(e, 300)}" for e in dict.fromkeys(errors)][:5]
+
+    async def _changes(self) -> list[str]:
+        """The page's lines that are not as the agent read them last."""
+        if self.seen is None:
+            return []
+        before = self.seen
+        try:
+            after = await self._text()
+            before, after = (t.replace(" [active]", "") for t in (before, after))  # where the cursor is
+        except (PlaywrightError, Refused):  # still loading
+            self.seen = None
+            return ["The page is changing: read it again."]
+        lines = [x for x in difflib.unified_diff(before.split("\n"), after.split("\n"), n=0, lineterm="") if not x.startswith(("---", "+++", "@@"))]
+        if sum(map(len, lines)) > MAX_CHANGES:
+            self.seen = None
+            return ["Much of the page changed: read it again."]
+        return ["Changed on the page (- before, + now):\n" + "\n".join(lines)] if lines else ["Nothing changed on the page yet."]
 
     def _ref(self, a):
         if not re.fullmatch(r"(f\d+)?e\d+", a.get("ref") or ""):
             raise Refused("ref must come from browser_read, for example e12")
         return self.page.locator(f"aria-ref={a['ref']}")
 
+    async def _text(self, ref=None) -> str:
+        secret = await self._secrets()
+        text = await (self._ref({"ref": ref}) if ref else self.page).aria_snapshot(mode="ai")
+        text = hide(mask(text, secret + await self._secrets()), [v for _, v in self.secrets.values()])
+        if not ref:
+            self.seen = text
+        return text
+
     async def do_open(self, a):
+        self.seen = None
         url = a.get("url") or ""
         if not re.match(r"https?://", url):
             raise Refused("url must start with http:// or https://")
@@ -344,22 +458,20 @@ class Browser:
         except PlaywrightError:
             pass
 
-    async def _secrets(self) -> list[str]:
+    async def _secrets(self, strict=True) -> list[str]:
         out = []
         for frame in self.page.frames:
             try:
                 out += await frame.locator(SECRET_FIELDS).evaluate_all("els => els.map(e => e.value)")
             except PlaywrightError:
-                if not frame.is_detached():
+                if strict and not frame.is_detached():
                     raise Refused("the page is still changing: read it again")
         return out
 
     async def do_read(self, a):
-        secrets = await self._secrets()
-        text = await self.page.aria_snapshot(mode="ai")
-        text = mask(text, secrets + await self._secrets())
+        text = await self._text(a.get("ref"))
         if len(text) > MAX_SNAPSHOT:
-            text = text[:MAX_SNAPSHOT] + "\n[cut: the page is longer than this]"
+            text = text[:MAX_SNAPSHOT] + "\n[cut: it is longer than this. Read one part of it: give the ref of that part]"
         return {"text": text}
 
     async def do_click(self, a):
@@ -368,12 +480,86 @@ class Browser:
 
     async def do_type(self, a):
         field, text = self._ref(a), a.get("text") or ""
-        await field.fill("" if len(text) <= 150 else text)
-        if len(text) <= 150:
+        if a.get("secret"):
+            # The element itself, not its ref: between this check and the typing it cannot become another site's.
+            field = await field.element_handle()
+            site, text = self.secrets.get(a["secret"], ("", ""))
+            if not site:
+                raise Refused("no secret with that name: send it first. A new browser, also one that got a screen, does not have it")
+            here = origin((await field.owner_frame()).url)
+            if here != site:
+                raise Refused(f"that secret is for {site}, and this field is on {here}")
+            await field.fill(text)
+        elif len(text) > 150:
+            await field.fill(text)
+        else:
+            await field.fill("")
             await field.press_sequentially(text, delay=25)
         if a.get("submit"):
             await field.press("Enter")
             await self._settle()
+
+    async def do_answer(self, a):
+        if await self._answered():
+            raise Refused("the page asks nothing now")
+        question, self.question = self.question, None
+        self.asked.clear()
+        if a.get("yes"):
+            await question.accept(a.get("text") or "")
+        else:
+            await question.dismiss()
+        await self._settle()
+
+    async def do_js(self, a):
+        try:
+            got = await asyncio.wait_for(self.page.evaluate("async () => {" + (a.get("code") or "") + "\n}"), SCRIPT_S)
+        except TimeoutError:
+            raise Refused(f"the code did not end in {SCRIPT_S} seconds")
+        text = got if isinstance(got, str) else json.dumps(got, ensure_ascii=False, default=str)
+        text = hide(text, await self._secrets(strict=False) + [v for _, v in self.secrets.values()])
+        return {"text": text if len(text) <= MAX_SNAPSHOT else text[:MAX_SNAPSHOT] + "\n[cut: return less]"}
+
+    async def do_login(self, a):
+        """Saves the login of the current page's site to a file, or puts it back."""
+        path, site = DOWNLOADS / f"{a.get('file') or ''}.json", origin(self.page.url)
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,60}", a.get("file") or ""):
+            raise Refused("file must be a short name of letters and digits, without an ending")
+        if a.get("do") == "save":
+            await self._save_login(path, site)
+        elif a.get("do") == "load":
+            await self._load_login(path, site)
+        else:
+            raise Refused("do must be save or load")
+
+    async def _save_login(self, path: Path, site: str):
+        cookies = await self.context.cookies(self.page.url)
+        host = urlsplit(site).hostname
+        around = host.split(".", 1)[1] if host.count(".") > 1 else host  # its data often comes from a neighbour, such as api.
+        asked = [r for h, r in self.sent.items() if h and (h == host or h.endswith("." + around))]
+        headers = {k: v for r in asked for k, v in (await r.all_headers()).items() if k == "authorization" or k.startswith("x-")}
+        storage = await self.page.evaluate("() => ({...localStorage})")
+        agent = await self.page.evaluate("() => navigator.userAgent")
+        path.write_text(json.dumps({"site": site, "cookies": cookies, "headers": headers, "storage": storage, "user_agent": agent}))
+        send = {"User-Agent": agent, **headers, "Cookie": "; ".join(f"{c['name']}={c['value']}" for c in cookies)}
+        lines = [f"header = {json.dumps(f'{k}: {v}', ensure_ascii=False)}" for k, v in send.items() if v]
+        path.with_suffix(".curl").write_text(f"# only for {site}\n" + "\n".join(lines) + "\n")
+
+    async def _load_login(self, path: Path, site: str):
+        try:
+            login = json.loads(path.read_text())
+            theirs, cookies, headers, storage = login["site"], login["cookies"], login.get("headers") or {}, login.get("storage") or {}
+        except (OSError, ValueError, KeyError, TypeError):
+            raise Refused("no saved login in that file")
+        if origin(theirs) != site:
+            raise Refused(f"that login is for {theirs}: open that site first")
+        await self.context.add_cookies(cookies)
+        await self.page.evaluate("s => Object.entries(s).forEach(([k, v]) => localStorage.setItem(k, v))", storage)
+        if headers:
+            # Only to this site, and what the page sends itself comes first.
+            await self.context.route(f"{site}/**", lambda route: route.continue_(headers={**headers, **route.request.headers}))
+        self.seen = None
+        await self.page.reload(wait_until="commit", timeout=LOAD_TIMEOUT_MS)
+        await self._settle()
 
     async def do_key(self, a):
         await self.page.keyboard.press(a.get("key") or "")
@@ -555,6 +741,14 @@ async def put_file(request: web.Request) -> web.Response:
     return web.json_response({})
 
 
+async def put_secret(request: web.Request) -> web.Response:
+    site, value = request.query.get("site", ""), (await request.text()).removesuffix("\n")
+    if not re.match(r"https?://[^/]", site) or not value:
+        return web.json_response({"error": "say which site it is for, ?site=https://example.com, and send the value"})
+    request.app[BROWSER].secrets[request.match_info["name"]] = (origin(site), value)
+    return web.json_response({})
+
+
 async def records(request: web.Request) -> web.WebSocketResponse:
     link = request.app[RECORDS]
     ws = web.WebSocketResponse(heartbeat=20, max_msg_size=16 * 1024)
@@ -591,6 +785,7 @@ def application() -> web.Application:
         web.post("/act", act), web.post("/zoom", zoom),
         web.post("/toolbar", toolbar), web.get("/records", records),
         web.get("/files", files), web.get("/files/{name}", get_file), web.put("/files/{name}", put_file),
+        web.put("/secrets/{name}", put_secret),
     ])  # fmt: skip
     return app
 

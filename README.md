@@ -54,6 +54,7 @@ Some tasks are easier to show than to explain. Press **Record**, do the task onc
 - 🤝 **You and your agent share one browser.** No second window, no copied cookies, no starting again.
 - 🔒 **Your secrets stay out of the chat.** You type them in the page. While you have control, the agent does not even get a screenshot.
 - 🔑 **Log in once.** Each kind of task can keep its own logins, apart from the others.
+- 🔎 **See behind the page.** Each click answers with the requests it made and what changed, and your agent can take the login along to work without the browser.
 - 📎 **Move files.** Your agent uploads a file to a website, and takes out what it downloads.
 - 📱 **Help from your phone.** The view fills the screen, and sites show their mobile layout.
 - 🪶 **Nothing runs until you need it.** Each task gets a fresh browser, which is deleted when nobody uses it.
@@ -125,6 +126,7 @@ The server listens on its own machine only. A client on another machine needs a 
 - Both ports listen on `127.0.0.1` only. The proxy passes on the live view and nothing else.
 - A live view's address is its only key. It is random, and ends 60 seconds after its last use.
 - A browser reaches the internet. It does not reach this host, private networks, a tailnet or another browser.
+- An agent can run its own code in its browser, and save a login to take along. Log in only for an agent that you trust.
 - With one key for the agent and the view, the client keeps the view's tools away from the agent. When the chat and the agent are separate programs, give each its own key, and never give the agent the chat's.
 - Saved logins are files in `data/state/logins`. They stay until you delete them.
 - With voice on, the recorded speech goes to OpenAI, or to the service in `AOS_DESKTOP_VOICE_URL`.

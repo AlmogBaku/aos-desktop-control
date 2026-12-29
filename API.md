@@ -30,8 +30,11 @@ When the chat has a key of its own, never give it to the agent: with it, the age
 | Tool | What it does |
 |---|---|
 | `browser_open` | opens a browser without a screen, or a page in one that is open; answers with its `name` |
-| `browser_read` | the page as text; what can be used has a `ref`; secret fields read `••••` |
+| `browser_read` | the page as text, or with `ref` one part of it; what can be used has a `ref`; secret fields read `••••` |
 | `browser_click` `browser_type` `browser_key` `browser_select` `browser_scroll` `browser_tabs` `browser_screenshot` | use the page |
+| `browser_answer` | answers a question of the page, such as "Are you sure?" |
+| `browser_js` | runs the agent's own JavaScript in the page |
+| `browser_login` | saves the current site's login (cookies, headers, local storage) to the browser's folder, for `curl -K` or another browser, or loads it |
 | `browser_upload` | gives the page a file from the browser's folder |
 | `browser_show` | gives the browser a screen and shows it in the chat |
 | `ask_human` | the same, and tells the person what they must do |
@@ -48,6 +51,8 @@ When the chat has a key of its own, never give it to the agent: with it, the age
 
 **Screens.** A browser without a screen moves to a new container to get one, and back. Its page is loaded again there, with the same logins and the same browser identity. Typed text is lost.
 
+**Answers.** An action answers with what changed on the page, the requests for data it made (address, what was sent, status, and the answer of one that failed or sent something) and the errors of the page. Values of secret fields read `••••` there too.
+
 **Files.** Each browser has one folder: downloads land in it, and every file window opens in it. `browser_open` answers with its address, for the agent's own HTTP client:
 
 | Request | What it does |
@@ -55,6 +60,7 @@ When the chat has a key of its own, never give it to the agent: with it, the age
 | `GET <address>` | one line per file: its size, a tab, its name; the newest last |
 | `GET <address><name>` | the file |
 | `PUT <address><name>` | saves a file of at most 100 MB; one with the same name is replaced |
+| `PUT <address with /secrets/ in place of /files/><name>?site=https://…` | a value that `browser_type` types by its name, on that site only; in memory, until the browser closes or moves to another container |
 
 The 128 random bits in the address are its only key, so it is as secret as a password. While a person has control, or the browser is closed, the answer is 409 with a sentence that says so. The folder moves with the browser to a screen and back, and is deleted when the browser closes. A guest's desktop has no address.
 

@@ -79,7 +79,7 @@ func Handler(o Options) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		if strings.HasPrefix(r.URL.Path, filesPath) {
+		if strings.HasPrefix(r.URL.Path, filesPath) || strings.HasPrefix(r.URL.Path, secretsPath) {
 			folders.ServeHTTP(w, r)
 			return
 		}

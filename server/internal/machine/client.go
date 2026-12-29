@@ -197,6 +197,17 @@ func (m *Machine) PutFile(ctx context.Context, name string, body io.Reader, size
 	return err
 }
 
+// PutSecret gives the browser a value to type on one site, without the chat seeing it.
+func (m *Machine) PutSecret(ctx context.Context, name, site string, value io.Reader) error {
+	res, err := m.send(ctx, http.MethodPut, m.Helper, "/secrets/"+url.PathEscape(name)+"?site="+url.QueryEscape(site), value, -1)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = res.Body.Close() }()
+	_, err = result(res)
+	return err
+}
+
 func (m *Machine) post(ctx context.Context, host, path string, body any) (map[string]any, error) {
 	raw, err := m.do(ctx, http.MethodPost, host, path, body)
 	if err != nil {

@@ -56,6 +56,14 @@ func (b *Backend) Start(_ context.Context, name string, mode machine.Mode) (*mac
 	mux.HandleFunc("GET /files", f.list)
 	mux.HandleFunc("GET /files/{name}", f.get)
 	mux.HandleFunc("PUT /files/{name}", f.put)
+	mux.HandleFunc("PUT /secrets/{name}", func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		if string(b) != "hunter2" || r.URL.Query().Get("site") != "https://one.test" {
+			reply(w, map[string]any{"error": "not that"})
+			return
+		}
+		reply(w, map[string]any{})
+	})
 	mux.HandleFunc("POST /toolbar", f.toolbars)
 	mux.HandleFunc("POST /api/computer-use", func(w http.ResponseWriter, _ *http.Request) { reply(w, map[string]any{"data": "iVBORw0KGgo="}) })
 	mux.HandleFunc("GET /api/websockets", f.live)

@@ -1,10 +1,9 @@
 """Runs inside the image, against the real browser and a page served from this process:
 tools/test-machine.sh"""
 
-import asyncio
+import json
 import shutil
 import unittest
-from unittest import mock
 
 import aiohttp
 from aiohttp import web
@@ -19,6 +18,8 @@ PAGE = """<!doctype html><title>Fixture</title>
 <button onclick="h.textContent='Saved '+n.value">Save</button>
 <button onclick="h.textContent='Answer '+confirm('Sure?')">Clear</button>
 <a href=/popup target=_blank>Sign in</a>
+<button onclick="fetch('/api/order?n=1',{method:'POST',body:pin.value,headers:{authorization:'Bearer t1'}}).then(r=>r.text()).then(t=>o.textContent=t);Promise.reject(Error('boom'))">Order</button>
+<p id=o></p><label>Pin <input id=pin></label>
 <div style="height:3000px"></div>"""
 
 
@@ -37,12 +38,16 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
             r = web.Response(text=PAGE, content_type="text/html")
             if request.path == "/login":
                 r.set_cookie("sid", "abc")  # no expiry: a session cookie
+            if request.path.startswith("/api/"):
+                self.got.append(request)
+                return web.json_response({"message": "sold out"}, status=409)
             if request.path == "/who":
                 r.text = "<title>who</title><p>sid=" + request.cookies.get("sid", "none")
             return r
 
+        self.got = []
         site = web.Application()
-        site.router.add_get("/{any:.*}", page)
+        site.router.add_route("*", "/{any:.*}", page)
         self.site = web.AppRunner(site)
         await self.site.setup()
         tcp = web.TCPSite(self.site, "127.0.0.1", 0)
@@ -96,22 +101,112 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
         await self.act("tabs", do="close", index=1)
         self.assertEqual((await self.act("tabs", do="list"))["url"], self.base + "/")
 
-    async def test_a_question_of_the_page_waits_only_where_someone_can_answer(self):
+    async def secret(self, name, value, site):
+        async with self.http.put(f"{self.api}/secrets/{name}", params={"site": site}, data=value) as r:
+            return await r.json()
+
+    async def order(self):
+        """Presses Order. On a busy machine its request comes late, and then the next answer tells it."""
+        said = (await self.act("click", ref=await self.ref('button "Order"')))["news"]
+        for _ in range(20):
+            if "sold out" in str(said) and "+ " in str(said):
+                break
+            said += (await self.act("key", key="Shift"))["news"]
+        return "\n".join(said)
+
+    async def test_an_action_says_what_it_did(self):
+        await self.start("/")
+        await self.act("read")
+        saved = "\n".join((await self.act("click", ref=await self.ref('button "Save"')))["news"])
+        self.assertRegex(saved, r"(?m)^\+.*Saved")
+        self.assertNotIn("Colour", saved)
+        self.assertNotIn("request:", saved)
+        await self.act("type", ref=await self.ref('textbox "Pin"'), text="77")
+        ordered = await self.order()
+        self.assertNotIn("Pin", ordered)
+        for part in ("POST " + self.base + "/api/order?n=1 -> 409", "sent: 77", "sold out", "page error: boom", "+"):
+            self.assertIn(part, ordered)
+        self.assertEqual((await self.act("key", key="Shift"))["news"], ["Nothing changed on the page yet."])
+
+    async def test_a_secret_goes_only_to_its_site_and_is_never_shown(self):
+        await self.start("/")
+        self.assertIn("error", await self.secret("pin", "s3cret pass", "shop"))
+        await self.secret("pin", "s3cret pass\n", "https://shop.example/login")
+        pin = await self.ref('textbox "Pin"')
+        self.assertIn("https://shop.example", (await self.act("type", ref=pin, secret="pin"))["error"])
+        self.assertIn("no secret", (await self.act("type", ref=pin, secret="other"))["error"])
+        await self.secret("pin", "s3cret pass\n", self.base)
+        said = [await self.act("type", ref=pin, secret="pin"), await self.order()]
+        said += [await self.act("read"), await self.act("js", code="const v = document.querySelector('#pin').value; return [v, encodeURIComponent(v)]")]
+        self.assertIn("••••", said[-1]["text"])
+        self.assertIn("sent: ••••", str(said))
+        self.assertNotIn("s3cret", str(said))
+        self.assertEqual(await self.app.app[service.BROWSER].page.evaluate("document.querySelector('#pin').value"), "s3cret pass")
+
+    async def test_what_a_person_sent_is_not_told(self):
+        await self.start("/")
+        page = self.app.app[service.BROWSER].page
+        send = "() => fetch('/api/login', {method: 'POST', body: document.querySelector('#p').value}).then(r => r.status)"
+        await page.fill("#p", "their pass")
+        await page.evaluate(send)
+        async with self.http.get(self.api + "/state?address") as r:  # the server asks this when they hand back
+            self.assertEqual(r.status, 200)
+        await page.evaluate(send)  # one that was late
+        await page.fill("#p", "")
+        said = str(await self.act("key", key="Shift"))
+        self.assertEqual(said.count("/api/login"), 1)
+        self.assertIn("sent: ••••", said)
+        self.assertNotIn("their pass", said)
+
+    async def test_js_and_one_part_of_the_page(self):
+        await self.start("/")
+        self.assertEqual((await self.act("js", code="const r = await fetch('/api/x'); return r.status // done"))["text"], "409")
+        self.assertIn("nope", (await self.act("js", code="throw Error('nope')"))["error"])
+        part = (await self.act("read", ref=await self.ref("Colour")))["text"]
+        self.assertIn("Blue", part)
+        self.assertNotIn("Save", part)
+        self.assertNotIn("error", await self.act("select", ref=part.split("[ref=")[1].split("]")[0], values=["Blue"]))
+
+    async def test_a_login_is_saved_and_loaded(self):
+        browser = self.app.app[service.BROWSER]
+        await self.start("/login")
+        await browser.page.evaluate("localStorage.setItem('a', 'b')")
+        await self.order()
+        self.assertNotIn("error", await self.act("login", do="save", file="shop"))
+        self.assertIn("error", await self.act("login", do="save", file="../shop"))
+        curl = (service.DOWNLOADS / "shop.curl").read_text().split("\n")
+        sends = {json.loads(x.removeprefix("header = ")) for x in curl if x.startswith("header = ")}
+        agent = await browser.page.evaluate("navigator.userAgent")
+        self.assertEqual(sends, {"Cookie: sid=abc", "authorization: Bearer t1", "User-Agent: " + agent})
+        await browser.context.clear_cookies()
+        await browser.page.evaluate("localStorage.clear()")
+        await self.act("open", url=self.base + "/who")
+        self.assertIn("sid=none", (await self.act("read"))["text"])
+        self.assertNotIn("error", await self.act("login", do="load", file="shop"))
+        self.assertIn("sid=abc", (await self.act("read"))["text"])
+        self.assertEqual(await browser.page.evaluate("localStorage.getItem('a')"), "b")
+        await self.act("js", code="await fetch('/api/x')")
+        self.assertEqual(self.got[-1].headers.get("Authorization"), "Bearer t1")
+        await self.act("open", url=self.base.replace("127.0.0.1", "localhost") + "/")
+        self.assertIn(self.base, (await self.act("login", do="load", file="shop"))["error"])
+
+    async def test_a_question_of_the_page_waits_for_an_answer(self):
         browser = self.app.app[service.BROWSER]
         await self.start("/")
-        await self.act("click", ref=await self.ref("Clear"))
-        self.assertIn("Answer false", (await self.act("read"))["text"])
-        with mock.patch.object(service, "SCREEN", True):
+        self.assertIn("asks nothing", (await self.act("answer", yes=True))["error"])
+        for yes in (False, True):
             self.assertIn("Sure?", (await self.act("click", ref=await self.ref("Clear")))["error"])
             self.assertIn("Sure?", (await self.act("read"))["error"])
-            await browser.question.accept()  # as a person's click on OK
-            self.assertIn("Answer true", (await self.act("read"))["text"])
-            # A tab closed with its question open takes the question with it.
-            await self.act("click", ref=await self.ref("Sign in"))
-            await self.act("open", url=self.base + "/")
-            self.assertIn("Sure?", (await self.act("click", ref=await self.ref("Clear")))["error"])
-            await browser.page.close()
-            self.assertIn("Answer true", (await self.act("read"))["text"])
+            self.assertIn("Answer " + str(yes).lower(), str((await self.act("answer", yes=yes))["news"]))
+        self.assertIn("Sure?", (await self.act("click", ref=await self.ref("Clear")))["error"])
+        await browser.question.dismiss()  # as a person's click on Cancel
+        self.assertIn("Answer false", (await self.act("read"))["text"])
+        # A tab closed with its question open takes the question with it.
+        await self.act("click", ref=await self.ref("Sign in"))
+        await self.act("open", url=self.base + "/")
+        self.assertIn("Sure?", (await self.act("click", ref=await self.ref("Clear")))["error"])
+        await browser.page.close()
+        self.assertIn("Answer false", (await self.act("read"))["text"])
 
     async def test_login_and_identity_move_to_another_browser(self):
         browser = self.app.app[service.BROWSER]

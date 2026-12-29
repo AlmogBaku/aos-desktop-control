@@ -131,6 +131,7 @@ func TestEachRoleHasItsOwnTools(t *testing.T) {
 		t.Error("the chat uses an agent's tool")
 	}
 	folder := address(t, one, map[string]any{"name": name})
+	secret := strings.Replace(folder, "/files/", "/secrets/", 1) + "pw?site="
 	for _, x := range []struct {
 		method, path, body string
 		code               int
@@ -141,6 +142,10 @@ func TestEachRoleHasItsOwnTools(t *testing.T) {
 		{"GET", folder + "a%20b.pdf", "", 200, "bytes"},
 		{"GET", folder + "other.pdf", "", 404, ""},
 		{"PUT", folder + "..%2Fx", "bytes", 409, ""},
+		{"PUT", secret + "https://one.test", "hunter2", 200, "saved\n"},
+		{"PUT", secret + "nowhere", "hunter2", 409, "not that\n"},
+		{"PUT", secret + "https://one.test", strings.Repeat("x", 20_000), 413, ""},
+		{"GET", secret, "", 405, ""},
 		{"GET", srv.URL + "/files/00000000000000000000000000000000/", "", 404, ""},
 		{"GET", srv.URL + "/files//", "", 404, ""},
 	} {
