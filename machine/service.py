@@ -139,7 +139,7 @@ class Screen:
         on = lambda name: str(name in FEATURES).lower()  # noqa: E731
         await self._run(
             "selkies", "--addr=0.0.0.0", "--port=8080", "--enable-https=false", "--mode=websockets", "--enable-dual-mode=false",
-            "--use-cpu=true", "--encoder=h264enc", "--framerate=30",
+            "--use-cpu=true", "--encoder=h264enc", "--framerate=60",
             # The browser always fills the screen; there are no menus or shortcuts to anything else.
             "--wm=true", "--wm-maximize=locked", "--wm-decorations=false", "--wm-menus=false", "--wm-keybinds=false",
             "--color-scheme=light",
@@ -203,6 +203,7 @@ class Browser:
         options["firefox_user_prefs"] = {**options["firefox_user_prefs"], "ui.systemUsesDarkTheme": 0,
             "browser.quitShortcut.disabled": True, "browser.tabs.closeWindowWithLastTab": False,
             "dom.input.fallbackUploadDir": str(DOWNLOADS),  # where the file window opens
+            "general.smoothScroll": False,  # its glide comes on top of the person's own, and feels like a delay
             "ui.key.menuAccessKeyFocuses": False,  # a Mac's Cmd key arrives as Alt first
         }  # fmt: skip
         if SCREEN:
