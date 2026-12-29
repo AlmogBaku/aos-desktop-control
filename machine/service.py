@@ -173,6 +173,8 @@ class Browser:
         self.page = None
         self.identity = None
         self.lock = asyncio.Lock()
+        self.question = None  # the page's dialog, while it may be open
+        self.asked = asyncio.Event()
 
     # -- life cycle ---------------------------------------------------------------------------
 
@@ -236,6 +238,9 @@ class Browser:
     async def state(self) -> dict:
         if not self.context:
             raise Refused("the browser is not open")
+        if not await self._answered():
+            await self.question.dismiss()  # the page cannot be read before that
+            self.question = None
         return {
             "identity": self.identity,
             "storage": await self.context.storage_state(indexed_db=True),
@@ -247,6 +252,29 @@ class Browser:
         self.page = page
         page.on("close", self._tab_closed)
         page.on("download", lambda d: TASKS.spawn(self._download(d)))
+        page.on("dialog", self._asked)
+
+    def _asked(self, dialog):
+        """A question of the page, such as "Are you sure?", stays on the screen for whoever is there. Without a screen the answer is no."""
+        if dialog.type == "beforeunload":
+            TASKS.spawn(dialog.accept())
+        elif SCREEN:
+            self.question = dialog
+            self.asked.set()
+        else:
+            TASKS.spawn(dialog.dismiss())
+
+    async def _answered(self) -> bool:
+        """The page stands still until its question is answered, and Playwright does not say when a person did that."""
+        if self.question:
+            try:
+                await asyncio.wait_for(self.question.page.evaluate("0"), 1)
+            except (PlaywrightError, TimeoutError):
+                if not self.question.page.is_closed():
+                    return False
+        self.question = None
+        self.asked.clear()
+        return True
 
     async def _download(self, d):
         async with arriving(Path(d.suggested_filename).name) as part:
@@ -274,6 +302,16 @@ class Browser:
             await self.start()
         elif not self.page:
             raise Refused("the browser is not open: call browser_open first")
+        if await self._answered():
+            work, asked = asyncio.ensure_future(self._do(handler, a)), asyncio.ensure_future(self.asked.wait())
+            await asyncio.wait({work, asked}, return_when=asyncio.FIRST_COMPLETED)
+            asked.cancel()
+            if work.done():
+                return work.result()
+            work.cancel()
+        raise Refused(f"the page asks {self.question.message[:300]!r} and waits: answer it with desktop_look and desktop_act")
+
+    async def _do(self, handler, a: dict) -> dict:
         extra = await handler(a) or {}
         return {**await self.where(), **extra}
 

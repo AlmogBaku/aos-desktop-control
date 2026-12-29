@@ -1,8 +1,10 @@
 """Runs inside the image, against the real browser and a page served from this process:
-tools/test-browser.sh"""
+tools/test-machine.sh"""
 
+import asyncio
 import shutil
 import unittest
+from unittest import mock
 
 import aiohttp
 from aiohttp import web
@@ -15,6 +17,7 @@ PAGE = """<!doctype html><title>Fixture</title>
 <label>Secret <input type=password id=p value="hunter2: x"></label>
 <select aria-label=Colour><option value=r>Red<option value=b>Blue</select>
 <button onclick="h.textContent='Saved '+n.value">Save</button>
+<button onclick="h.textContent='Answer '+confirm('Sure?')">Clear</button>
 <a href=/popup target=_blank>Sign in</a>
 <div style="height:3000px"></div>"""
 
@@ -58,6 +61,7 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
         await self.http.close()
         await self.app.cleanup()
         await self.site.cleanup()
+        shutil.rmtree(service.WORK / "profile", ignore_errors=True)  # each test gets a new browser
 
     async def start(self, path, state=None):
         async with self.http.post(self.api + "/start", json={"url": self.base + path, "state": state}) as r:
@@ -91,6 +95,23 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(tabs["url"].endswith("/popup"), tabs)
         await self.act("tabs", do="close", index=1)
         self.assertEqual((await self.act("tabs", do="list"))["url"], self.base + "/")
+
+    async def test_a_question_of_the_page_waits_only_where_someone_can_answer(self):
+        browser = self.app.app[service.BROWSER]
+        await self.start("/")
+        await self.act("click", ref=await self.ref("Clear"))
+        self.assertIn("Answer false", (await self.act("read"))["text"])
+        with mock.patch.object(service, "SCREEN", True):
+            self.assertIn("Sure?", (await self.act("click", ref=await self.ref("Clear")))["error"])
+            self.assertIn("Sure?", (await self.act("read"))["error"])
+            await browser.question.accept()  # as a person's click on OK
+            self.assertIn("Answer true", (await self.act("read"))["text"])
+            # A tab closed with its question open takes the question with it.
+            await self.act("click", ref=await self.ref("Sign in"))
+            await self.act("open", url=self.base + "/")
+            self.assertIn("Sure?", (await self.act("click", ref=await self.ref("Clear")))["error"])
+            await browser.page.close()
+            self.assertIn("Answer true", (await self.act("read"))["text"])
 
     async def test_login_and_identity_move_to_another_browser(self):
         browser = self.app.app[service.BROWSER]
