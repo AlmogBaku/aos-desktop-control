@@ -76,6 +76,35 @@ func TestOneLimitForEveryone(t *testing.T) {
 	}
 }
 
+func TestABrowserThatStoppedByItselfCanOpenAgain(t *testing.T) {
+	b := &machinetest.Backend{}
+	m := manager(t, b, t.TempDir(), 1)
+	s := open(t, m, "a", "", "https://form.test/")
+	if err := s.Watch(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Take(ctx); err != nil {
+		t.Fatal(err)
+	}
+	m.Sweep(ctx, time.Now())
+	if s.Screen() == nil {
+		t.Fatal("a sweep closed a browser that runs")
+	}
+	if err := b.Stop(ctx, s.Screen().ID); err != nil {
+		t.Fatal(err)
+	}
+	m.Sweep(ctx, time.Now())
+	if st := s.Status(); st.Mode != "" || st.Human {
+		t.Fatalf("after it stopped: %+v, want closed", st)
+	}
+	if err := s.Watch(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.Last().Started().URL; got != "https://form.test/" {
+		t.Fatalf("it opened again at %q", got)
+	}
+}
+
 func TestABrowserWaitsLongerForAPerson(t *testing.T) {
 	b := &machinetest.Backend{}
 	m := manager(t, b, t.TempDir(), 3)

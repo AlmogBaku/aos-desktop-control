@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -218,8 +219,9 @@ func (m *Manager) idle(st Status) time.Duration {
 	return m.Idle
 }
 
-// Sweep ends the containers nobody uses and forgets old names.
+// Sweep ends the containers nobody uses, notices those that stopped by themselves, and forgets old names.
 func (m *Manager) Sweep(ctx context.Context, now time.Time) {
+	m.dropGone(ctx)
 	var idle sync.WaitGroup
 	for _, s := range m.all() {
 		st := s.Status()
@@ -244,6 +246,37 @@ func (m *Manager) Sweep(ctx context.Context, now time.Time) {
 		}
 	}
 	idle.Wait()
+}
+
+// dropGone closes the sessions whose container is no longer there, so that the person's view can open it again.
+func (m *Manager) dropGone(ctx context.Context) {
+	had := map[*Session]*machine.Machine{} // before the list: a container that starts meanwhile is not in it
+	for _, s := range m.all() {
+		if c := s.current(); c != nil {
+			had[s] = c
+		}
+	}
+	if len(had) == 0 {
+		return
+	}
+	ids, err := m.Backend.List(ctx)
+	if err != nil {
+		m.Log.Warnw("the containers were not checked", "error", err)
+		return
+	}
+	for s, c := range had {
+		if slices.Contains(ids, c.ID) {
+			continue
+		}
+		select {
+		case s.gate <- struct{}{}:
+			if s.current() == c {
+				s.drop(ctx)
+			}
+			<-s.gate
+		default: // busy: the action itself finds out, or the next sweep does
+		}
+	}
 }
 
 // Close ends every container and keeps the names and logins.
