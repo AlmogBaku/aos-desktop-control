@@ -141,6 +141,8 @@ class Screen:
         await self._run(
             "selkies", "--addr=0.0.0.0", "--port=8080", "--enable-https=false", "--mode=websockets", "--enable-dual-mode=false",
             "--use-cpu=true", "--encoder=h264enc", "--framerate=60",
+            # Selkies takes a still page for a slow connection. Below 2000 kbps a page cannot be read while it moves.
+            "--video-bitrate=8000,2000-1000000",
             # The browser always fills the screen; there are no menus or shortcuts to anything else.
             "--wm=true", "--wm-maximize=locked", "--wm-decorations=false", "--wm-menus=false", "--wm-keybinds=false",
             "--color-scheme=light",
