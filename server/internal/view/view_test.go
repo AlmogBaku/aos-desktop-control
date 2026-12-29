@@ -2,6 +2,7 @@ package view
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -139,8 +140,31 @@ func TestInputNeedsControl(t *testing.T) {
 	if z := b.Last().Zoom(); z != 234 {
 		t.Errorf("a phone's zoom is %d", z)
 	}
-	send("kd,97", "cmd,xterm", "START_VIDEO")
-	if m := got("START_VIDEO"); !slices.Contains(m, "kd,97") || slices.Contains(m, "cmd,xterm") {
+	send("cmd,xterm", "kd,97")
+	if m := got("kd,97"); slices.Contains(m, "cmd,xterm") {
 		t.Errorf("with control Selkies got %q", m)
+	}
+}
+
+func TestALineKeepsItsPoints(t *testing.T) {
+	in := make(chan string, clump)
+	for i := range 12 { // a clump, as a slow connection delivers it
+		in <- fmt.Sprintf("m,%d,1,1,0", i)
+	}
+	in <- "m,12,1,0,0"
+	close(in)
+	var at []time.Time
+	var got []string
+	_ = spread(in, func(msg string) error { got, at = append(got, msg), append(at, time.Now()); return nil })
+	if len(got) != 13 || got[12] != "m,12,1,0,0" {
+		t.Fatalf("got %q", got)
+	}
+	for i := 1; i < len(at); i++ {
+		if at[i].Sub(at[i-1]) < 5*time.Millisecond {
+			t.Errorf("points %d and %d went out together", i-1, i)
+		}
+	}
+	if took := at[12].Sub(at[0]); took > 500*time.Millisecond {
+		t.Errorf("the line is %v behind the hand", took)
 	}
 }

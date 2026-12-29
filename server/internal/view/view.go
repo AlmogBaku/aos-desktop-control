@@ -295,12 +295,26 @@ func (s *Server) relay(w http.ResponseWriter, r *http.Request, v *view, m *machi
 		}
 	}()
 	go p.watch(done)
+	inputs := make(chan string, clump)
+	go func() {
+		if spread(inputs, func(msg string) error { return p.send(websocket.TextMessage, []byte(msg)) }) != nil {
+			_ = down.Close()
+			for range inputs { // until the reader below sees that the connection is closed
+			}
+		}
+	}()
 	for {
 		kind, msg, err := down.ReadMessage()
-		if err != nil || p.send(kind, msg) != nil {
+		if err != nil {
+			break
+		}
+		if _, class := classify(string(msg)); kind == websocket.TextMessage && class == needsControl {
+			inputs <- string(msg)
+		} else if p.send(kind, msg) != nil {
 			break
 		}
 	}
+	close(inputs)
 	_ = up.Close()
 	<-done
 }
