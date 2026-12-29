@@ -41,6 +41,8 @@ const (
 	// narrow a page can get in this browser.
 	phoneWidth = 480
 	narrowest  = 500
+	// firstWidth is how wide every screen begins (machine/service.py).
+	firstWidth = 1366
 	// minShortSide is the smallest screen Selkies makes (machine/service.py).
 	minShortSide = 720
 )
@@ -425,7 +427,7 @@ func standardSize(text string) []byte {
 	settings := map[string]any{}
 	_ = json.Unmarshal([]byte(body), &settings) // settings that do not read are no settings
 	settings["manual_resolution"], settings["scaling_dpi"] = false, 96
-	settings["initialClientWidth"], settings["initialClientHeight"] = 1366, 768
+	settings["initialClientWidth"], settings["initialClientHeight"] = firstWidth, 768
 	out, _ := json.Marshal(settings) // it came from JSON
 	return []byte(verb + "," + string(out))
 }
@@ -443,6 +445,8 @@ func dotsIn(settings string) float64 {
 
 // zoomFor makes the page as narrow as a browser window gets when the view is a phone's, so that sites
 // show their mobile layout. Everything else sees the page at its own size.
+// A sharp display has more pixels for the same view, so there the page is drawn larger: it stays about as
+// wide as it was while the person only watched.
 func zoomFor(msg string, dots float64) int {
 	var w, h float64
 	if n, _ := fmt.Sscanf(msg, "r,%fx%f", &w, &h); n != 2 {
@@ -457,7 +461,7 @@ func zoomFor(msg string, dots float64) int {
 	case w <= 0 || h <= 0:
 		return 0
 	case w/dots >= phoneWidth:
-		return 100
+		return int(min(max(w*100/firstWidth, 100), dots*100))
 	}
 	return int(max(w, w*minShortSide/min(w, h)) * 100 / narrowest)
 }

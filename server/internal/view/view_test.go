@@ -87,7 +87,7 @@ func TestWhatAnAddressReaches(t *testing.T) {
 	}
 }
 
-func TestMobileLayoutOnlyInAPhonesView(t *testing.T) {
+func TestThePageIsAsLargeAsTheViewNeeds(t *testing.T) {
 	for _, x := range []struct {
 		name, msg string
 		dots      float64
@@ -95,9 +95,12 @@ func TestMobileLayoutOnlyInAPhonesView(t *testing.T) {
 	}{
 		{"a phone", "r,1170x1992,primary", 3, 234},
 		{"its first size", `SETTINGS,{"scaling_dpi":288,"initialClientWidth":1170,"initialClientHeight":1992}`, 1, 234},
-		{"a phone on its side", "r,2532x1000,primary", 3, 100},
+		{"a phone on its side", "r,2532x1000,primary", 3, 185},
 		{"a laptop's chat", "r,660x476,primary", 1, 100},
 		{"a sharp laptop's chat", "r,1320x952,primary", 2, 100},
+		{"a sharp laptop's full screen", "r,2558x1500,primary", 2, 187},
+		{"a sharp and very wide screen", "r,3840x2100,primary", 2, 200},
+		{"a plain wide screen", "r,1920x1000,primary", 1, 100},
 		{"input", "kd,97", 3, 0},
 	} {
 		if got := zoomFor(x.msg, x.dots); got != x.want {
