@@ -185,3 +185,15 @@ it("asks one question at a time, and none while it is scrolled away", async () =
     vi.unstubAllGlobals();
   }
 });
+
+it("keeps the picture and its buttons when only the status does not answer", async () => {
+  server.human = true;
+  const bridge = chat("m-1");
+  show(bridge);
+  await screen.findByText("You have control");
+  const failed = vi.fn().mockRejectedValue(new Error("no answer"));
+  bridge.call = failed;
+  await waitFor(() => expect(failed).toHaveBeenCalled(), { timeout: 4000 });
+  expect(screen.getByRole("button", { name: "Done, hand back" })).toBeEnabled();
+  expect(screen.queryByText("Connection lost. Reconnecting…")).toBeNull();
+});

@@ -24,8 +24,6 @@ interface FrameProps {
   ratio: number;
   /** Says something instead of the picture (consent). */
   panel?: ReactNode;
-  /** The picture is old: keep it, dimmed. */
-  stale?: boolean;
   /** A finger works in the picture: give it room to be legible. */
   touching?: boolean;
   children?: ReactNode;
@@ -35,7 +33,7 @@ interface FrameProps {
  * What is happening, the one thing to do, and the picture. With room, the
  * action sits beside the status; on a phone it moves under the picture, where the thumb is.
  */
-export function Frame({ tone, title, detail, actions, ratio, panel, stale, touching, children }: FrameProps) {
+export function Frame({ tone, title, detail, actions, ratio, panel, touching, children }: FrameProps) {
   const bridge = useBridge();
   const { t, fullscreen, canFullscreen } = useHost();
   const root = useRef<HTMLDivElement>(null);
@@ -78,7 +76,7 @@ export function Frame({ tone, title, detail, actions, ratio, panel, stale, touch
       </header>
 
       <main ref={picture} className="relative col-span-2 row-start-2 min-h-0 overflow-hidden bg-muted">
-        <div className={cn("absolute inset-0 transition-opacity", stale && "opacity-45", panel && "invisible")}>{children}</div>
+        <div className={cn("absolute inset-0", panel && "invisible")}>{children}</div>
         {panel && (
           <div className="absolute inset-0 grid place-items-center overflow-auto">
             <div ref={inside} className="w-full max-w-md px-5 py-6 text-sm">

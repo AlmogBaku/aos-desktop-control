@@ -181,7 +181,7 @@ export function Screen() {
   };
 
   // The server drops both clicks: they come before the control. A double-click later is the page's own.
-  const watching = mine && !elsewhere && !lost && !busy && !!status && !status.human;
+  const watching = mine && !elsewhere && !busy && !!status && !status.human;
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       if (!watching || e.source !== live.current?.contentWindow || e.data?.type !== "aos-desktop-control:click") return;
@@ -256,7 +256,8 @@ export function Screen() {
   let actions: ReactNode = null;
   if (!status || busy === "open" || status.state === "starting" || (screen && !shown && !elsewhere && !note)) {
     says = { tone: "quiet", title: lost ? t.reconnecting : t.opening };
-  } else if (lost) {
+  } else if (lost && !shown) {
+    // An open picture has its own connection, and Selkies says when that one is gone.
     says = { tone: "quiet", title: t.reconnecting };
   } else if (elsewhere) {
     says = note?.tone === "waiting" ? note : { tone: "quiet", title: t.elsewhere };
@@ -329,7 +330,6 @@ export function Screen() {
       detail={says.detail}
       actions={actions}
       ratio={!shown && actions ? 0 : works ? WORK_RATIO : 1 / shape}
-      stale={lost}
       touching={works && onPhone()}
       panel={
         consent && works && !recording ? (
