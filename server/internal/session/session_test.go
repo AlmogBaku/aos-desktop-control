@@ -76,6 +76,38 @@ func TestOneLimitForEveryone(t *testing.T) {
 	}
 }
 
+func TestABrowserWaitsLongerForAPerson(t *testing.T) {
+	b := &machinetest.Backend{}
+	m := manager(t, b, t.TempDir(), 3)
+	s := open(t, m, "a", "", "https://form.test/")
+	if _, err := s.Open(ctx, machine.Screen); err != nil {
+		t.Fatal(err)
+	}
+	after := func(d time.Duration, want int, when string) {
+		t.Helper()
+		m.Sweep(ctx, time.Now().Add(d))
+		if b.Count() != want {
+			t.Fatalf("%s, after %v: %d containers, want %d", when, d, b.Count(), want)
+		}
+	}
+	s.Ask(ctx, "sign the form", false)
+	after(3*time.Hour, 1, "asked")
+	if err := s.Take(ctx); err != nil {
+		t.Fatal(err)
+	}
+	after(3*time.Hour, 1, "in control")
+	if err := s.HandBack(ctx); err != nil {
+		t.Fatal(err)
+	}
+	after(16*time.Minute, 0, "handed back")
+
+	if _, err := s.Open(ctx, machine.Screen); err != nil {
+		t.Fatal(err)
+	}
+	s.Ask(ctx, "sign the form", false)
+	after(5*time.Hour, 0, "asked")
+}
+
 func TestOneAgentCannotTakeEveryPlace(t *testing.T) {
 	m := manager(t, &machinetest.Backend{}, t.TempDir(), 10)
 	mine := make([]*Session, maxPerAgent+2)

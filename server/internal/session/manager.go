@@ -207,6 +207,17 @@ func (m *Manager) write(rec saved) {
 	}
 }
 
+// forPerson is how long a browser waits for a person: one who was asked to sign a form may be at lunch.
+const forPerson = 4 * time.Hour
+
+// idle is how long the session's container may be unused.
+func (m *Manager) idle(st Status) time.Duration {
+	if !st.Guest && (st.Human || st.Reason != "") {
+		return max(m.Idle, forPerson)
+	}
+	return m.Idle
+}
+
 // Sweep ends the containers nobody uses and forgets old names.
 func (m *Manager) Sweep(ctx context.Context, now time.Time) {
 	var idle sync.WaitGroup
@@ -214,7 +225,7 @@ func (m *Manager) Sweep(ctx context.Context, now time.Time) {
 		st := s.Status()
 		unused := now.Sub(st.LastUsed)
 		switch {
-		case st.Mode != "" && unused > m.Idle:
+		case st.Mode != "" && unused > m.idle(st):
 			idle.Go(func() {
 				select {
 				case s.gate <- struct{}{}:

@@ -44,7 +44,7 @@ When the chat has a key of its own, never give it to the agent: with it, the age
 
 `browser_show` and `ask_human` take `teach`: the person wants to show how something is done. Then their view offers to record, and the browser has its tabs and address bar. Without it they see only the page; the bar comes when the mouse touches the top.
 
-**Browsers and names.** Each browser is one container. It starts on the first call and is deleted when nobody has used it for `AOS_DESKTOP_IDLE_TIMEOUT`; a call, or a person who watches, is use. Its name works for `AOS_DESKTOP_RESUME_TTL` after the last use: a new container opens at the last address, and the answer says that typed text is lost. A name works only for the agent that opened it. One agent has at most 4 open, and everybody together `AOS_DESKTOP_MAX_MACHINES`; above that, opening is refused. A person who opens the view is held back only by the second.
+**Browsers and names.** Each browser is one container. It starts on the first call and is deleted when nobody has used it for `AOS_DESKTOP_IDLE_TIMEOUT`; a call, or a person who watches, is use. After `ask_human`, and while a person has control, it waits 4 hours instead, until Hand back. Its name works for `AOS_DESKTOP_RESUME_TTL` after the last use: a new container opens at the last address, and the answer says that typed text is lost. A name works only for the agent that opened it. One agent has at most 4 open, and everybody together `AOS_DESKTOP_MAX_MACHINES`; above that, opening is refused. A person who opens the view is held back only by the second.
 
 **Screens.** A browser without a screen moves to a new container to get one, and back. Its page is loaded again there, with the same logins and the same browser identity. Typed text is lost.
 
