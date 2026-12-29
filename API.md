@@ -74,6 +74,8 @@ The page `ui://desktop/console` (MCP Apps) calls them with the `handle` that the
 | `record_start` `record_stop` | the recording |
 | `speech` | one piece of audio while recording: base64, webm, mp4 or ogg |
 
+While the live view is open, its address sends the same status by itself on every change (`desktop-status`, server-sent events), so the page asks only when it shows no picture.
+
 **Control.** The agent or the person has it, never both.
 - Every open view of a browser is "the person".
 - `take` waits until the agent's running action ends. Its result is dropped.

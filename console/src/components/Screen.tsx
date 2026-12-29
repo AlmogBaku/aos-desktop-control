@@ -8,7 +8,7 @@ import { useBridge } from "@/lib/bridge";
 import { useHost } from "@/lib/strings";
 import { listen, type Voice } from "@/lib/voice";
 
-const POLL_MS = 2000;
+const RETRY_MS = 2000;
 const FIRST_SHAPE = 1366 / 768; // a new screen's width / height (machine/service.py)
 const HINT_MS = 2500;
 const WORK_RATIO = 0.72; // height / width of this view while a person works in it; the screen follows
@@ -51,7 +51,7 @@ export function Screen() {
   const live = useRef<HTMLIFrameElement>(null);
   const voice = useRef<Voice | null>(null);
   const record = useRef<HTMLButtonElement>(null);
-  const opens = useRef(0); // a status asked before the last opening does not know the new picture
+  const opens = useRef(0); // counts openings and news: a status asked before the last one is older
   const area = useRef<HTMLDivElement>(null);
   const saved = useRef(""); // the recording that the agent has not heard of yet
   const [message, setMessage] = useState<number>(); // this message's number
@@ -64,37 +64,63 @@ export function Screen() {
   const [hint, setHint] = useState(false);
   const [busy, setBusy] = useState<"" | "open" | "take" | "hand_back" | "record">("");
 
+  /** Asks what the desktop is doing; false when it is worth asking again soon. */
   const refresh = useCallback(async () => {
     const before = opens.current;
     try {
       const now = await bridge.call<Status>("status");
       if (before === opens.current) setStatus(now);
       setLost(false);
+      return now.state !== "starting";
     } catch {
       setLost(true);
+      return false;
     }
   }, [bridge]);
   useEffect(() => {
     void bridge.opened.then((o) => setMessage(o.shown));
   }, [bridge]);
+
+  // An open picture brings the news itself (below). Without one, this card asks once each time it comes
+  // into sight, and again only when there was no answer: a chat holds many cards.
   useEffect(() => {
-    // One question at a time, and none while this card is scrolled away: a chat holds many cards, and
-    // a slow server must not get a pile of them.
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let asking = false;
     let ended = false;
     let seen = true;
-    const sight = new IntersectionObserver((entries) => (seen = entries[entries.length - 1].isIntersecting));
-    sight.observe(document.documentElement);
     const ask = async () => {
-      if (seen && document.visibilityState === "visible") await refresh();
-      if (!ended) timer = setTimeout(ask, POLL_MS);
+      clearTimeout(timer);
+      if (asking || ended || !seen || document.visibilityState !== "visible") return;
+      asking = true;
+      const answered = await refresh();
+      asking = false;
+      if (!answered && !ended) timer = setTimeout(ask, RETRY_MS);
     };
+    const sight = new IntersectionObserver((entries) => {
+      const before = seen;
+      seen = entries[entries.length - 1].isIntersecting;
+      if (seen && !before) void ask();
+    });
+    sight.observe(document.documentElement);
+    document.addEventListener("visibilitychange", ask);
     void ask();
     return () => {
       ended = true;
       clearTimeout(timer);
       sight.disconnect();
+      document.removeEventListener("visibilitychange", ask);
     };
+  }, [refresh]);
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      if (e.source !== live.current?.contentWindow || e.data?.type !== "aos-desktop-control:status") return;
+      if (!e.data.status) return void refresh();
+      opens.current++; // an answer still on its way is older
+      setStatus(e.data.status);
+      setLost(false);
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
   }, [refresh]);
 
   // Asks for an address of the live picture. It also opens the desktop when that is closed, so it

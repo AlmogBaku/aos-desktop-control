@@ -45,6 +45,13 @@ function chat(name?: string): Bridge {
 const show = (bridge: Bridge) => render(<BridgeContext.Provider value={bridge}><Screen /></BridgeContext.Provider>);
 const press = async (name: string | RegExp) => userEvent.click(await screen.findByRole("button", { name }));
 
+/** What Selkies' page passes on from the server. */
+const news = (status: Status | null) =>
+  act(async () => {
+    const source = (screen.getByTitle("Live desktop") as HTMLIFrameElement).contentWindow;
+    window.dispatchEvent(new MessageEvent("message", { source, data: { type: "aos-desktop-control:status", status } }));
+  });
+
 beforeEach(() => {
   calls = [];
   said = [];
@@ -111,7 +118,7 @@ it("leaves the picture to a newer message until the person asks for it here", as
   expect(calls).toEqual([]);
   await press("Show here");
   await screen.findByTitle("Live desktop");
-  server.view = "newer"; // the other message takes it back
+  await news({ ...server, view: "newer" }); // the other message takes it back
   await screen.findByText("The desktop is shown elsewhere", {}, { timeout: 4000 });
   expect(screen.queryByTitle("Live desktop")).toBeNull();
 });
@@ -151,7 +158,22 @@ it("records without a voice when the person says so, or when the microphone is r
   await act(async () => {});
 });
 
-it("asks one question at a time, and none while it is scrolled away", async () => {
+it("hears what changes from the open picture, and does not ask", async () => {
+  const bridge = chat("m-1");
+  show(bridge);
+  await screen.findByTitle("Live desktop");
+  const asked = vi.spyOn(bridge, "call");
+  await news({ ...server, human: true });
+  await screen.findByText("You have control");
+  await act(() => new Promise((r) => setTimeout(r, 2500)));
+  expect(asked).not.toHaveBeenCalled();
+  expect(screen.queryByText("Connection lost. Reconnecting…")).toBeNull();
+  server = { ...server, state: "closed", screen: undefined };
+  await news(null); // the picture's address ended: ask the server
+  await screen.findByText("The desktop is closed");
+});
+
+it("without a picture asks once each time it comes into sight, and again when there was no answer", async () => {
   vi.useFakeTimers();
   let see: (on: boolean) => void = () => {};
   vi.stubGlobal("IntersectionObserver", class {
@@ -161,39 +183,22 @@ it("asks one question at a time, and none while it is scrolled away", async () =
     observe() {}
     disconnect() {}
   });
+  server = { ...server, state: "closed", screen: undefined };
   const bridge = chat("m-1");
-  const asked: ((s: Status) => void)[] = [];
-  const call = bridge.call;
-  bridge.call = ((tool: string, a?: Record<string, unknown>) =>
-    tool === "status" ? new Promise<Status>((done) => asked.push(done)) : call(tool, a)) as unknown as Bridge["call"];
+  const asked = vi.fn().mockRejectedValueOnce(new Error("no answer")).mockImplementation(async () => server);
+  bridge.call = asked;
   try {
     show(bridge);
-    await act(() => vi.advanceTimersByTimeAsync(20_000)); // a slow server
-    expect(asked).toHaveLength(1);
-    await act(async () => asked[0](server));
-    await act(() => vi.advanceTimersByTimeAsync(2_000));
-    expect(asked).toHaveLength(2);
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(asked).toHaveBeenCalledTimes(2);
     see(false);
-    await act(async () => asked[1](server));
-    await act(() => vi.advanceTimersByTimeAsync(20_000));
-    expect(asked).toHaveLength(2);
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(asked).toHaveBeenCalledTimes(2);
     see(true);
-    await act(() => vi.advanceTimersByTimeAsync(2_000));
-    expect(asked).toHaveLength(3);
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(asked).toHaveBeenCalledTimes(3);
   } finally {
     vi.useRealTimers();
     vi.unstubAllGlobals();
   }
-});
-
-it("keeps the picture and its buttons when only the status does not answer", async () => {
-  server.human = true;
-  const bridge = chat("m-1");
-  show(bridge);
-  await screen.findByText("You have control");
-  const failed = vi.fn().mockRejectedValue(new Error("no answer"));
-  bridge.call = failed;
-  await waitFor(() => expect(failed).toHaveBeenCalled(), { timeout: 4000 });
-  expect(screen.getByRole("button", { name: "Done, hand back" })).toBeEnabled();
-  expect(screen.queryByText("Connection lost. Reconnecting…")).toBeNull();
 });

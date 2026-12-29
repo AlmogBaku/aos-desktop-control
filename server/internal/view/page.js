@@ -3,6 +3,12 @@
 // It also makes a Mac's shortcuts work.
 (() => {
   if (parent === window) return;
+  // What changes on the desktop, for the chat's card around this page. null: this address has ended.
+  const news = new EventSource("desktop-status");
+  const tell = (status) => parent.postMessage({ type: "aos-desktop-control:status", status }, "*");
+  news.onmessage = (e) => tell(JSON.parse(e.data));
+  news.onerror = () => news.readyState === EventSource.CLOSED && tell(null);
+
   const send = (type, key = "v", code = "KeyV", mods = { ctrlKey: true }) => {
     const e = new KeyboardEvent(type, { key, code, ...mods, bubbles: true, cancelable: true });
     Object.defineProperty(e, "__selkiesClipReplay", { value: true }); // Selkies' mark for a key it held back for the clipboard

@@ -34,6 +34,8 @@ const (
 	writeLimit = 10 * time.Second
 	touchEvery = 20 * time.Second
 	maxMessage = 8 << 20 // a picture on the clipboard
+	newsRoute  = "/desktop-status"
+	lookEvery  = 250 * time.Millisecond // in memory only
 
 	// In CSS pixels: a view narrower than phoneWidth gets the mobile layout, and narrowest is how
 	// narrow a page can get in this browser.
@@ -52,6 +54,8 @@ var pathRe = regexp.MustCompile(`^/([0-9a-f]{32})(/.*)$`)
 type Server struct {
 	PublicURL string // the origin the person's browser sees
 	Log       *zap.SugaredLogger
+	// Status is what the chat's card shows of a session.
+	Status func(*session.Session) any
 
 	mu    sync.Mutex
 	views map[string]*view
@@ -125,6 +129,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if r.Method == http.MethodGet && m[2] == newsRoute {
+		s.news(w, r, v.session)
+		return
+	}
 	screen := v.session.Screen()
 	kind := route(r.Method, m[2])
 	if screen == nil || kind == closed {
@@ -145,6 +153,41 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.pass(w, r, v.session, screen, m[2], kind)
+}
+
+// news tells the page what changes in the session, for the card around it: page.js passes it on. It goes on
+// after the browser closes, which is news too, and repeats itself now and then, so that no card stays wrong.
+func (s *Server) news(w http.ResponseWriter, r *http.Request, sess *session.Session) {
+	type state struct {
+		session.Status
+		screen *machine.Machine
+		view   string
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-store")
+	out := http.NewResponseController(w)
+	look := time.NewTicker(lookEvery)
+	defer look.Stop()
+	var last state
+	var told time.Time
+	for {
+		if now := (state{sess.Status(), sess.Screen(), s.Newest(sess)}); now != last || time.Since(told) > touchEvery {
+			data, err := json.Marshal(s.Status(sess))
+			if err != nil {
+				return
+			}
+			_ = out.SetWriteDeadline(time.Now().Add(writeLimit))
+			if _, err := fmt.Fprintf(w, "data: %s\n\n", data); err != nil || out.Flush() != nil {
+				return
+			}
+			last, told = now, time.Now()
+		}
+		select {
+		case <-r.Context().Done():
+			return
+		case <-look.C:
+		}
+	}
 }
 
 type kind int

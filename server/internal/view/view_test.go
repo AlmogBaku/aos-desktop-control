@@ -1,6 +1,7 @@
 package view
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"net/http"
@@ -166,5 +167,53 @@ func TestALineKeepsItsPoints(t *testing.T) {
 	}
 	if took := at[12].Sub(at[0]); took > 500*time.Millisecond {
 		t.Errorf("the line is %v behind the hand", took)
+	}
+}
+
+func TestNewsReachesThePageAtOnce(t *testing.T) {
+	v, s, _, addr := setUp(t)
+	v.Status = func(s *session.Session) any {
+		return s.Status().Mode + map[bool]machine.Mode{true: " human"}[s.Status().Human]
+	}
+	res, err := http.Get(addr + "desktop-status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close() //nolint:errcheck // a test
+	lines := make(chan string)
+	go func() {
+		for sc := bufio.NewScanner(res.Body); sc.Scan(); {
+			if sc.Text() != "" {
+				lines <- sc.Text()
+			}
+		}
+	}()
+	next := func(want string) {
+		t.Helper()
+		for {
+			select {
+			case got := <-lines:
+				if got == "data: "+want {
+					return
+				}
+			case <-time.After(3 * time.Second):
+				t.Fatalf("no news of %s", want)
+			}
+		}
+	}
+	next(`"screen"`)
+	if err := s.Take(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	next(`"screen human"`)
+	if err := s.HandBack(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	next(`""`) // the page hears that its own browser closed
+	if got, _ := status(t, "GET", v.PublicURL+"/"+strings.Repeat("0", 32)+"/desktop-status", ""); got != 404 {
+		t.Errorf("an unknown address: %d", got)
 	}
 }
