@@ -203,7 +203,9 @@ class Browser:
         options["firefox_user_prefs"] = {**options["firefox_user_prefs"], "ui.systemUsesDarkTheme": 0,
             "browser.quitShortcut.disabled": True, "browser.tabs.closeWindowWithLastTab": False,
             "dom.input.fallbackUploadDir": str(DOWNLOADS),  # where the file window opens
-            "general.smoothScroll": False,  # its glide comes on top of the person's own, and feels like a delay
+            "layout.css.backdrop-filter.enabled": False,  # without a graphics card, a page with a blurred panel draws 15 pictures a second
+            # The glide after a click of the wheel, long enough to hide the step and no longer.
+            "general.smoothScroll.msdPhysics.enabled": False, "general.smoothScroll.mouseWheel.durationMinMS": 80, "general.smoothScroll.mouseWheel.durationMaxMS": 80,
             "ui.key.menuAccessKeyFocuses": False,  # a Mac's Cmd key arrives as Alt first
         }  # fmt: skip
         if SCREEN:
