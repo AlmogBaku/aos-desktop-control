@@ -81,11 +81,19 @@ func (m *Machine) waitFor(ctx context.Context, u string) error {
 	}
 }
 
-// State reads the browser's identity, logins and address.
-func (m *Machine) State(ctx context.Context) (State, error) {
+// Address reads the page the browser is on.
+func (m *Machine) Address(ctx context.Context) (string, error) {
+	s, err := m.state(ctx, "/state?address")
+	return s.URL, err
+}
+
+// State reads the browser's identity, logins and address. The person may see an empty window meanwhile.
+func (m *Machine) State(ctx context.Context) (State, error) { return m.state(ctx, "/state") }
+
+func (m *Machine) state(ctx context.Context, path string) (State, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	raw, err := m.do(ctx, http.MethodGet, m.Helper, "/state", nil)
+	raw, err := m.do(ctx, http.MethodGet, m.Helper, path, nil)
 	if err != nil {
 		return State{}, err
 	}

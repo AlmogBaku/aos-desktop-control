@@ -121,6 +121,8 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
         before = await browser.page.evaluate(js)
         async with self.http.get(self.api + "/state") as r:
             state = await r.json()
+        async with self.http.get(self.api + "/state?address") as r:
+            self.assertEqual({k: v for k, v in (await r.json()).items() if k != "identity"}, {"url": state["url"]})
         async with browser.lock:
             await browser.stop()
         shutil.rmtree(service.WORK / "profile")

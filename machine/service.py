@@ -4,7 +4,8 @@ Every request carries "Authorization: Bearer <MACHINE_SECRET>"; a page in this b
 
 GET  /health   answers once this service runs
 POST /start    {"state": ..., "url": ...} -> {"url", "title"}: starts the browser with a saved state
-GET  /state    -> the state to start another machine with: identity, cookies, site storage, address
+GET  /state    -> the state to start another machine with: identity, cookies, site storage, address;
+                 with ?address, no cookies and storage
 POST /zoom   {"percent": ...}: how large the browser on the screen draws everything
 POST /toolbar {"show": ...}: the browser on the screen with its tabs and address bar, or only the page
 POST /act      {"action": ..., ...} -> {"url", "title", ...} or {"error": "..."}
@@ -235,16 +236,20 @@ class Browser:
         if self.context:
             os._exit(1)
 
-    async def state(self) -> dict:
+    async def state(self, storage: bool) -> dict:
         if not self.context:
             raise Refused("the browser is not open")
+        url = self.page.url if self.page else ""
+        if not storage:
+            return {"identity": self.identity, "url": url}
         if not await self._answered():
             await self.question.dismiss()  # the page cannot be read before that
             self.question = None
         return {
             "identity": self.identity,
+            # An empty window covers the page while this reads what other sites stored.
             "storage": await self.context.storage_state(indexed_db=True),
-            "url": self.page.url if self.page else "",
+            "url": url,
         }
 
     def _adopt(self, page):
@@ -504,7 +509,7 @@ async def toolbar(request: web.Request) -> web.Response:
 
 
 async def state(request: web.Request) -> web.Response:
-    return await answer(request, request.app[BROWSER].state())
+    return await answer(request, request.app[BROWSER].state("address" not in request.query))
 
 
 @asynccontextmanager

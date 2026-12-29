@@ -380,7 +380,13 @@ func (s *Session) HandBack(ctx context.Context) error {
 }
 
 func (s *Session) saveLogins(ctx context.Context, m *machine.Machine) {
-	state, err := m.State(ctx)
+	var state machine.State
+	var err error
+	if s.saved.Logins == "" {
+		state.URL, err = m.Address(ctx)
+	} else {
+		state, err = m.State(ctx)
+	}
 	if errors.Is(err, machine.ErrGone) {
 		s.drop(ctx)
 		return
