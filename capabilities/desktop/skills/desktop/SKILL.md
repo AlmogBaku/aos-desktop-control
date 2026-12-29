@@ -13,6 +13,8 @@ Browsers open when you ask for one and close by themselves when nobody uses them
 2. {{tool: desktop/browser_read}}, then act with the `ref` of an element from that read.
 3. Read again after every action that changes the page. Old refs stop working when the page changes.
 
+- When the fields are already on the page, send all the commands in one go, in order. Repeat every step for each
+  row, also the click that adds it. Then read once and check.
 - One browser for one task: give its name to open the next page in it. Without a name, a tool opens a new, empty browser.
 - You can have 4 open. Close one with {{tool: desktop/browser_close}} when you are done with it.
 - Lost the name → {{tool: desktop/desktop_list}}.
