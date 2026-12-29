@@ -174,7 +174,7 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
         await self.start("/login")
         await browser.page.evaluate("localStorage.setItem('a', 'b')")
         await self.order()
-        self.assertNotIn("error", await self.act("login", do="save", file="shop"))
+        self.assertIn("shop.curl", (await self.act("login", do="save", file="shop"))["text"])
         self.assertIn("error", await self.act("login", do="save", file="../shop"))
         curl = (service.DOWNLOADS / "shop.curl").read_text().split("\n")
         sends = {json.loads(x.removeprefix("header = ")) for x in curl if x.startswith("header = ")}

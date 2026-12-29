@@ -526,8 +526,10 @@ class Browser:
             raise Refused("file must be a short name of letters and digits, without an ending")
         if a.get("do") == "save":
             await self._save_login(path, site)
+            return {"text": f"saved for {site}: {path.stem}.curl and {path.stem}.json"}
         elif a.get("do") == "load":
             await self._load_login(path, site)
+            return {"text": "loaded, and the page was opened again with it"}
         else:
             raise Refused("do must be save or load")
 
