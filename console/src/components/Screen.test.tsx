@@ -150,3 +150,38 @@ it("records without a voice when the person says so, or when the microphone is r
   await screen.findByText("The microphone is off. Your voice is not recorded.");
   await act(async () => {});
 });
+
+it("asks one question at a time, and none while it is scrolled away", async () => {
+  vi.useFakeTimers();
+  let see: (on: boolean) => void = () => {};
+  vi.stubGlobal("IntersectionObserver", class {
+    constructor(tell: (e: { isIntersecting: boolean }[]) => void) {
+      see = (on) => tell([{ isIntersecting: on }]);
+    }
+    observe() {}
+    disconnect() {}
+  });
+  const bridge = chat("m-1");
+  const asked: ((s: Status) => void)[] = [];
+  const call = bridge.call;
+  bridge.call = ((tool: string, a?: Record<string, unknown>) =>
+    tool === "status" ? new Promise<Status>((done) => asked.push(done)) : call(tool, a)) as unknown as Bridge["call"];
+  try {
+    show(bridge);
+    await act(() => vi.advanceTimersByTimeAsync(20_000)); // a slow server
+    expect(asked).toHaveLength(1);
+    await act(async () => asked[0](server));
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    expect(asked).toHaveLength(2);
+    see(false);
+    await act(async () => asked[1](server));
+    await act(() => vi.advanceTimersByTimeAsync(20_000));
+    expect(asked).toHaveLength(2);
+    see(true);
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    expect(asked).toHaveLength(3);
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});

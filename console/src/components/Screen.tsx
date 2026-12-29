@@ -78,9 +78,23 @@ export function Screen() {
     void bridge.opened.then((o) => setMessage(o.shown));
   }, [bridge]);
   useEffect(() => {
-    void refresh();
-    const id = setInterval(() => document.visibilityState === "visible" && void refresh(), POLL_MS);
-    return () => clearInterval(id);
+    // One question at a time, and none while this card is scrolled away: a chat holds many cards, and
+    // a slow server must not get a pile of them.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let ended = false;
+    let seen = true;
+    const sight = new IntersectionObserver((entries) => (seen = entries[entries.length - 1].isIntersecting));
+    sight.observe(document.documentElement);
+    const ask = async () => {
+      if (seen && document.visibilityState === "visible") await refresh();
+      if (!ended) timer = setTimeout(ask, POLL_MS);
+    };
+    void ask();
+    return () => {
+      ended = true;
+      clearTimeout(timer);
+      sight.disconnect();
+    };
   }, [refresh]);
 
   // Asks for an address of the live picture. It also opens the desktop when that is closed, so it
