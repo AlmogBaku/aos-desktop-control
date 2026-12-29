@@ -3,7 +3,7 @@
 # read-only at run time and nothing here outlives the container.
 FROM python:3.12-slim-bookworm
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        libgtk-3-0 libdbus-glib-1-2 libxt6 libasound2 libpulse0 libx11-xcb1 libpci3 libegl1 libgl1 libgl1-mesa-dri \
+        libgtk-3-0 libdbus-glib-1-2 libxt6 libasound2 libpulse0 libx11-xcb1 libpci3 libegl1 libgl1 libgl1-mesa-dri libavcodec59 \
         x11-xserver-utils xsettingsd fonts-dejavu-core fonts-noto-core ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && useradd -u 10020 -m -d /home/browser browser && install -d -o 10020 /opt/venv

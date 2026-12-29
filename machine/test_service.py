@@ -162,6 +162,8 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
         await self.start("/")
         self.assertEqual((await self.act("js", code="const r = await fetch('/api/x'); return r.status // done"))["text"], "409")
         self.assertIn("nope", (await self.act("js", code="throw Error('nope')"))["error"])
+        plays = """return document.createElement('video').canPlayType('video/mp4; codecs="avc1.42E01E, mp4a.40.2"')"""
+        self.assertEqual((await self.act("js", code=plays))["text"], "probably")  # most videos on the web
         part = (await self.act("read", ref=await self.ref("Colour")))["text"]
         self.assertIn("Blue", part)
         self.assertNotIn("Save", part)
