@@ -69,8 +69,9 @@ func TestEachRoleHasItsOwnTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	backend := &machinetest.Backend{}
 	sessions, err := session.New(ctx, session.Options{
-		Backend: &machinetest.Backend{}, Recordings: rec, Dir: t.TempDir(), Max: 3,
+		Backend: backend, Recordings: rec, Dir: t.TempDir(), Max: 3,
 		Idle: time.Minute, Resume: time.Hour, Log: log,
 	})
 	if err != nil {
@@ -129,6 +130,30 @@ func TestEachRoleHasItsOwnTools(t *testing.T) {
 	}
 	if _, ok := call(chat, "browser_read", map[string]any{"name": name}); ok {
 		t.Error("the chat uses an agent's tool")
+	}
+	steps := func(refs ...string) (string, bool) {
+		var list []map[string]any
+		for _, r := range refs {
+			list = append(list, map[string]any{"do": "click", "ref": r})
+		}
+		res, err := one.CallTool(ctx, &mcp.CallToolParams{Name: "browser_steps", Arguments: map[string]any{"name": name, "steps": list}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Content[0].(*mcp.TextContent).Text, res.IsError
+	}
+	if got, failed := steps("e1", "e2"); failed || !strings.HasPrefix(got, "All 2 steps ran.") {
+		t.Errorf("steps: %q", got)
+	}
+	before := len(backend.Last().Acts())
+	if got, _ := steps("e1", "e404", "e3"); !strings.Contains(got, "Stopped at step 2 of 3 (click e404): no such element") {
+		t.Errorf("a step that fails: %q", got)
+	}
+	if n := len(backend.Last().Acts()) - before; n != 3 { // two steps and the news
+		t.Errorf("%d actions after a step failed", n)
+	}
+	if _, failed := steps(); !failed {
+		t.Error("no steps are accepted")
 	}
 	folder := address(t, one, map[string]any{"name": name})
 	secret := strings.Replace(folder, "/files/", "/secrets/", 1) + "pw?site="

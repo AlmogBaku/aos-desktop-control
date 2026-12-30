@@ -370,7 +370,14 @@ class Browser:
             return {**await self.where(), **extra}
         # What is secret now can be in a request that leaves the page.
         fields = [] if name == "answer" else await self._secrets(strict=False)
-        secret, self.fields = self.fields + fields, fields or self.fields
+        secret = list(dict.fromkeys(self.fields + fields))
+        if a.get("more"):  # one of several steps: "news" tells about all of them at the end
+            self.fields = secret
+            await handler(a)
+            if page != self.page:
+                self.seen = None  # that was another tab
+            return {}
+        self.fields = fields or self.fields
         extra = await handler(a) or {}
         filling = name == "select" or name == "type" and not a.get("submit")
         news = await self._news(secret, 0.3 if filling else ANSWER_S)
@@ -562,6 +569,9 @@ class Browser:
         self.seen = None
         await self.page.reload(wait_until="commit", timeout=LOAD_TIMEOUT_MS)
         await self._settle()
+
+    async def do_news(self, a):
+        """Nothing to do: the answer is what the steps before it did."""
 
     async def do_key(self, a):
         await self.page.keyboard.press(a.get("key") or "")

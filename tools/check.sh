@@ -55,6 +55,8 @@ H=$(call a ask_human "{\"name\":\"$A\",\"reason\":\"check\"}" | handle)
 ok "still logged in on the screen" 'secure area' "$(call a browser_read "{\"name\":\"$A\"}")"
 out=$(call a browser_open "{\"url\":\"$site/secure\"}"); N=$(name "$out")
 ok "no logins name: not logged in" 'login page' "$(call a browser_read "{\"name\":\"$N\"}")"
+page=$(call a browser_read "{\"name\":\"$N\"}")
+ok "a form in one call" 'All 3 steps ran' "$(call a browser_steps "{\"name\":\"$N\",\"steps\":[{\"do\":\"type\",\"ref\":\"$(ref 'textbox.*Username' "$page")\",\"text\":\"tomsmith\"},{\"do\":\"type\",\"ref\":\"$(ref 'textbox.*Password' "$page")\",\"text\":\"wrong\"},{\"do\":\"click\",\"ref\":\"$(ref 'button.*Login' "$page")\"}]}")"
 O=$(name "$(call b browser_open "{\"url\":\"$site/secure\",\"logins\":\"demo\"}")")
 ok "another agent's logins of the same name: not logged in" 'login page' "$(call b browser_read "{\"name\":\"$O\"}")"
 
@@ -102,7 +104,7 @@ for _ in $(seq 20); do [ "$(curl -s "$F" | wc -l)" -gt "$before" ] && break; sle
 ok "a download arrives in the folder" "^$((before + 1))$" "$(curl -s "$F" | wc -l)"
 ok "no folder without its key" 404 "$(curl -s -o /dev/null -w '%{http_code}' "${F%/*/}/$(printf '0%.0s' {1..32})/")"
 head -c 105000000 /dev/zero >"$T/large"
-ok "a file over 100 MB" 'larger than 100 MB' "$(curl -s -T "$T/large" "$F" 2>&1)"
+ok "a file over 100 MB" 'larger than 102400 KB' "$(curl -s -T "$T/large" "$F" 2>&1)"
 curl -s -m 1 --limit-rate 1M -T "$T/large" "${F}cut.bin" -H 'Content-Length: 90000000' >/dev/null 2>&1 || true; sleep 1
 ok "a file that was cut is not there" '^0$' "$(curl -s "$F" | grep -c cut.bin || true)"
 call a go_headless "{\"name\":\"$N\"}" >/dev/null
@@ -130,7 +132,8 @@ echo "== when something fails"
 out=$(call a browser_open "{\"name\":\"$N\",\"url\":\"https://nothing.invalid/\"}")
 ok "a page that does not load leaves the browser open" "the browser's name is $N" "$out"
 docker exec "$C" pkill -9 -o camoucat-bin || true; sleep 2
-ok "a crash is reported" 'stopped by itself' "$(call a browser_read "{\"name\":\"$A\"}")"
+# The sweep may notice it first, and then the answer is that a new one is open.
+ok "a crash is reported" 'stopped by itself|A new one is open' "$(call a browser_read "{\"name\":\"$A\"}")"
 call a browser_open "{\"name\":\"$A\",\"url\":\"$site/secure\"}" >/dev/null
 ok "and the logins are still there" 'secure area' "$(call a browser_read "{\"name\":\"$A\"}")"
 

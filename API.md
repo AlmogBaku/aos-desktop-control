@@ -32,8 +32,9 @@ When the chat has a key of its own, never give it to the agent: with it, the age
 | `browser_open` | opens a browser without a screen, or a page in one that is open; answers with its `name` |
 | `browser_read` | the page as text, or with `ref` one part of it; what can be used has a `ref`; secret fields read `••••` |
 | `browser_click` `browser_type` `browser_key` `browser_select` `browser_scroll` `browser_tabs` `browser_screenshot` | use the page |
+| `browser_steps` | up to 40 clicks, texts, choices and uploads in one call; stops at the first that fails and answers once |
 | `browser_answer` | answers a question of the page, such as "Are you sure?" |
-| `browser_js` | runs the agent's own JavaScript in the page |
+| `browser_js` | runs the agent's own JavaScript in the page; the page's own variables are in `window.wrappedJSObject` |
 | `browser_login` | saves the current site's login (cookies, headers, local storage) to the browser's folder, for `curl -K` or another browser, or loads it |
 | `browser_upload` | gives the page a file from the browser's folder |
 | `browser_show` | gives the browser a screen and shows it in the chat |

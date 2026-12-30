@@ -11,7 +11,7 @@ from aiohttp import web
 import service
 
 PAGE = """<!doctype html><title>Fixture</title>
-<h1 id=h>Hello</h1>
+<h1 id=h>Hello</h1><script>var shop = {id: "s1"}</script>
 <label>Name <input id=n></label>
 <label>Secret <input type=password id=p value="hunter2: x"></label>
 <select aria-label=Colour><option value=r>Red<option value=b>Blue</select>
@@ -168,6 +168,27 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Blue", part)
         self.assertNotIn("Save", part)
         self.assertNotIn("error", await self.act("select", ref=part.split("[ref=")[1].split("]")[0], values=["Blue"]))
+
+    async def test_js_reaches_the_variables_of_the_page(self):
+        await self.start("/")
+        self.assertEqual((await self.act("js", code="return [typeof shop, window.wrappedJSObject.shop.id]"))["text"], '["undefined", "s1"]')
+
+    async def test_several_steps_are_told_at_once(self):
+        await self.start("/")
+        name, colour, save = [await self.ref(x) for x in ('textbox "Name"', "Colour", 'button "Save"')]
+        self.assertEqual(await self.act("type", more=True, ref=name, text="Ada"), {})
+        self.assertEqual(await self.act("select", more=True, ref=colour, values=["Blue"]), {})
+        self.assertEqual(await self.act("click", more=True, ref=save), {})
+        news = "\n".join((await self.act("news"))["news"])
+        for part in ("Ada", "Blue", "Saved Ada"):
+            self.assertRegex(news, rf"(?m)^\+.*{part}")
+        # A field that was secret at an earlier step stays hidden, and a question stops the step.
+        await self.secret("pin", "s3cret pass", self.base)
+        await self.act("type", more=True, ref=await self.ref('textbox "Pin"'), secret="pin")
+        await self.act("click", more=True, ref=await self.ref('button "Order"'))
+        self.assertNotIn("s3cret", str(await self.act("news")) + str(await self.act("key", key="Shift")))
+        self.assertIn("Sure?", (await self.act("click", more=True, ref=await self.ref("Clear")))["error"])
+        self.assertIn("Sure?", (await self.act("news"))["error"])
 
     async def test_a_login_is_saved_and_loaded(self):
         browser = self.app.app[service.BROWSER]

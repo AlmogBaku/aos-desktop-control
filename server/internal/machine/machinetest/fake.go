@@ -233,6 +233,10 @@ func (f *Machine) act(w http.ResponseWriter, r *http.Request) {
 	if block != nil {
 		<-block
 	}
+	if a["ref"] == "e404" {
+		reply(w, map[string]any{"error": "no such element"})
+		return
+	}
 	reply(w, map[string]any{"url": url, "title": "t", "text": "page text"})
 }
 
