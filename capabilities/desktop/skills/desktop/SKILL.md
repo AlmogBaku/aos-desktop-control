@@ -100,7 +100,12 @@ For a CAPTCHA, a login, a code sent to them, or a payment detail, on a site wher
 yourself; when a puzzle opens, ask.
 
 1. Give the browser's name, and the reason as one sentence that says what to do: "Log in to the bank, then hand back."
-2. **End your turn.** Do not wait, poll or try again. They send a message when they are done.
+2. The chat does not show the browser (WhatsApp, Telegram, a terminal) → write them what to do, the `link` from the
+   answer, and: "Write done here when you have handed it back." {{tool: desktop/browser_show}} has a link too.
+3. **End your turn.** Do not wait, poll or try again. They send a message when they are done.
+
+- The link works only in the browser where they first open it. For another device, or when they say that it ended or
+  is in use, ask again: the answer has a new link. Never open it yourself.
 
 Never ask for a password, a code or a card number in the chat. They type it in the browser.
 
@@ -112,6 +117,7 @@ proof → say what you see and ask again. "A person has control" means the same 
 Only when the person wants to show you how something is done, call {{tool: desktop/ask_human}} with
 `teach: true`. They can then record while they have control, and explain aloud. Never set it for a login, a
 CAPTCHA or a payment. On "recording saved: <name>/<session>",
-call {{tool: desktop/recording_read}} with that recording. Its steps say what they did, and `Narration` why. Open a
+call {{tool: desktop/recording_read}} with that recording. Behind a link they only write "done": call it with the
+browser's name to find the recording. Its steps say what they did, and `Narration` why. Open a
 picture only when a step is unclear. Then say the steps back in your own words and ask about the gaps.
 What they typed is never in it: ask for the values the task needs.

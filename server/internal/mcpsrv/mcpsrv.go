@@ -46,6 +46,7 @@ type Options struct {
 // so the port does not tell a stranger what it is.
 func Handler(o Options) http.Handler {
 	o.Views.Status = func(sess *session.Session) any { return status(o, sess) }
+	o.Views.Page, o.Views.Calls = o.Console, map[string]view.Call{}
 	// Each caller is shown its own tools. A caller that is only a host (the chat) sees all of them: it
 	// reads from the list which tools open a view. Every tool checks the role again.
 	servers := map[callers.Role]*mcp.Server{}

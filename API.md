@@ -10,7 +10,7 @@ The server listens on this host only (`127.0.0.1`).
 
 | Port | Serves | Reached by |
 |---|---|---|
-| `AOS_DESKTOP_PORT` | the live view (`/<32 hex digits>/…`) and `GET /healthz` | the person's browser, through a TLS proxy that passes only the live view |
+| `AOS_DESKTOP_PORT` | the live view and the link (`/<32 hex digits>/…`), and `GET /healthz` | the person's browser, through a TLS proxy that passes only the live view |
 | `AOS_DESKTOP_MCP_PORT` | `/mcp` (streamable HTTP, stateless), and each browser's folder (`/files/<32 hex digits>/`, §2) | agents and the chat, on this host |
 
 Each caller sends its own key as `Authorization: Bearer …`. The server knows only the SHA-256 of a key. Without a valid key, or on any other path, the MCP port answers 404.
@@ -37,7 +37,7 @@ When the chat has a key of its own, never give it to the agent: with it, the age
 | `browser_js` | runs the agent's own JavaScript in the page; the page's own variables are in `window.wrappedJSObject` |
 | `browser_login` | saves the current site's login (cookies, headers, local storage) to the browser's folder, for `curl -K` or another browser, or loads it |
 | `browser_upload` | gives the page a file from the browser's folder |
-| `browser_show` | gives the browser a screen and shows it in the chat |
+| `browser_show` | gives the browser a screen and shows it in the chat; the answer also has a `link` to it (§3) |
 | `ask_human` | the same, and tells the person what they must do |
 | `browser_close` | closes a browser now; its name opens it again |
 | `go_headless` | closes the screen and goes on without one |
@@ -82,6 +82,12 @@ The page `ui://desktop/console` (MCP Apps) calls them with the `handle` that the
 | `speech` | one piece of audio while recording: base64, webm, mp4 or ogg |
 
 While the live view is open, its address sends the same status by itself on every change (`desktop-status`, server-sent events), so the page asks only when it shows no picture.
+
+**The link.** `browser_show` and `ask_human` also answer with a link, for a chat without MCP Apps, such as WhatsApp or Telegram. It opens the same page with the same tools, for that browser only.
+- The agent writes the link in the chat. After Hand back the person writes "done" there: the page cannot write in the chat.
+- It works only in the browser where a person first presses Continue, which keeps a cookie. Opening the address, as a chat does for a preview, does not use it up.
+- It ends when the same browser is shown again (the answer has a new link), 24 hours after its last use, and when the server restarts.
+- Whoever presses Continue first has the link, and the agent sees it too. When somebody else was first, the person's page says that it is in use in another browser.
 
 **Control.** The agent or the person has it, never both.
 - Every open view of a browser is "the person".

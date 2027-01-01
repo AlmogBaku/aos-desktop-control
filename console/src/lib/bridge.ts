@@ -15,6 +15,8 @@ export interface Bridge {
   readonly opened: Promise<Opened>;
   /** Calls one of the server's app-only tools for this desktop. */
   call<T>(tool: string, args?: Record<string, unknown>): Promise<T>;
+  /** This page was opened by a link: no chat is around it, so the person tells the agent themselves. */
+  readonly link?: boolean;
   /** Writes in the chat as the person. */
   say(text: string): Promise<void>;
   /** Opens an address outside this page's sandbox. */
@@ -35,6 +37,11 @@ export function openedBy(answer: unknown): Opened | null {
   return { handle, name: typeof name === "string" ? name : undefined, shown: typeof shown === "number" ? shown : undefined };
 }
 
+export function setLanguage(locale: string) {
+  document.documentElement.lang = locale.split("-")[0]!;
+  document.documentElement.dir = locale.startsWith("he") ? "rtl" : "ltr";
+}
+
 export function createBridge(): Bridge {
   const app = new App({ name: "aos-desktop-control-console", version: "1" }, {}, { autoResize: false });
   let height = 440; // until the view has measured itself
@@ -45,10 +52,7 @@ export function createBridge(): Bridge {
   const show = (change: McpUiHostContext) => {
     if (change.theme) applyDocumentTheme(change.theme);
     if (change.styles?.variables) applyHostStyleVariables(change.styles.variables);
-    if (change.locale) {
-      document.documentElement.lang = change.locale.split("-")[0]!;
-      document.documentElement.dir = change.locale.startsWith("he") ? "rtl" : "ltr";
-    }
+    if (change.locale) setLanguage(change.locale);
     listeners.forEach((l) => l(change));
   };
 

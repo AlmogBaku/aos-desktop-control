@@ -269,9 +269,9 @@ func addAgentTools(s *mcp.Server, o Options) {
 			return text("Closed."), nil, nil
 		})
 
-	opens(s, o, "browser_show", "Show the person a browser live in the chat, on a screen that they can take over. For a page they can open themselves, write its link in the chat instead. A browser without a screen gets one, with the same logins and page.",
+	opens(s, o, "browser_show", "Show the person a browser live, on a screen that they can take over: in the chat, or behind the link in the answer when the chat cannot show it. For a page they can open themselves, write its link in the chat instead. A browser without a screen gets one, with the same logins and page.",
 		func(in showIn) (showIn, string, error) { return in, "", nil })
-	opens(s, o, "ask_human", "Ask the person to do something in your browser, when you go on in that page afterwards: a CAPTCHA, a login, a code or a payment. When they can do it in their own browser, such as approving a sign-in for a command-line tool, write the link in the chat instead. It shows the browser as browser_show does. Then end your turn: they send a message when they are done.",
+	opens(s, o, "ask_human", "Ask the person to do something in your browser, when you go on in that page afterwards: a CAPTCHA, a login, a code or a payment. When they can do it in their own browser, such as approving a sign-in for a command-line tool, write the link in the chat instead. It shows the browser as browser_show does, in the chat or behind a link. Then end your turn: they send a message when they are done.",
 		func(in askIn) (showIn, string, error) {
 			reason := strings.TrimSpace(in.Reason)
 			if reason == "" || len(reason) > 500 {
@@ -428,12 +428,13 @@ func opens[In any](s *mcp.Server, o Options, tool, desc string, ask func(In) (sh
 			if err != nil {
 				return nil, viewOut{}, err
 			}
-			say := "The live view is open in the chat."
+			say := "A chat with MCP Apps shows the live view. In any other chat, such as WhatsApp or Telegram, the person sees nothing until you write them the link."
 			sess.Ask(ctx, reason, show.Teach)
 			if reason != "" {
-				say = "The person was asked. End your turn now. They send a message when they are done."
+				say = "A chat with MCP Apps shows the person the browser and what you ask. In any other chat, such as WhatsApp or Telegram, they see nothing until you write them: what to do, the link, and that they write \"done\" to you after they hand back. Then end your turn. They send a message when they are done."
 			}
-			return answer(nil, "name: "+sess.Name(), folder(req, sess), note, say), viewOut{Handle: sess.Handle(), Shown: sess.Show(), Name: sess.Name()}, nil
+			shown := sess.Show()
+			return answer(nil, "name: "+sess.Name(), folder(req, sess), "link: "+o.Views.Link(sess, shown), note, say), viewOut{Handle: sess.Handle(), Shown: shown, Name: sess.Name()}, nil
 		})
 }
 

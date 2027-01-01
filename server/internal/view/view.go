@@ -58,9 +58,13 @@ type Server struct {
 	Log       *zap.SugaredLogger
 	// Status is what the chat's card shows of a session.
 	Status func(*session.Session) any
+	// Page and Calls are the person's view and its tools, for a link (link.go).
+	Page  string
+	Calls map[string]Call
 
 	mu    sync.Mutex
 	views map[string]*view
+	links map[string]*link
 }
 
 type view struct {
@@ -126,9 +130,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if l := s.findLink(m[1]); l != nil {
+		s.serveLink(w, r, m[1], m[2], l)
+		return
+	}
 	v := s.find(m[1])
 	if v == nil {
-		http.NotFound(w, r)
+		http.Error(w, "This link has ended. Ask your agent for a new one.", http.StatusNotFound)
 		return
 	}
 	if r.Method == http.MethodGet && m[2] == newsRoute {

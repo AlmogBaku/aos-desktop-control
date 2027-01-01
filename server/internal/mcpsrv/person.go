@@ -3,6 +3,7 @@ package mcpsrv
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"regexp"
 	"time"
@@ -110,8 +111,16 @@ func addGuestTool(s *mcp.Server, o Options) {
 		})
 }
 
-// personTool adds a tool that only a person's view calls, with the handle it was opened with.
+// personTool adds a tool that only a person's view calls: in a chat with the handle it was opened with,
+// and behind a link for the link's session.
 func personTool[In, Out any](s *mcp.Server, o Options, name, desc string, handle func(In) string, do func(context.Context, *session.Session, In) (Out, error)) {
+	o.Views.Calls[name] = func(ctx context.Context, sess *session.Session, args json.RawMessage) (any, error) {
+		var in In
+		if err := json.Unmarshal(args, &in); err != nil {
+			return nil, errors.New("the arguments are not valid")
+		}
+		return do(ctx, sess, in)
+	}
 	mcp.AddTool(s, &mcp.Tool{Name: name, Description: desc, Meta: opensView("app")},
 		func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
 			var none Out

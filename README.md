@@ -82,7 +82,7 @@ Did it work? [Give it a star ⭐](https://github.com/AlmogBaku/aos-desktop-contr
 <details>
 <summary><b>From your phone, or another computer</b></summary>
 
-The live view then needs an https address of its own. Point a domain name at the machine, and run `./setup.sh https://desktop.example.com`. With [Caddy](https://caddyserver.com), this is all the proxy needs:
+The live view, and the link that an agent sends you, then need an https address. Point a domain name at the machine, and run `./setup.sh https://desktop.example.com`. With [Caddy](https://caddyserver.com), this is all the proxy needs:
 
 ```caddyfile
 desktop.example.com {
@@ -111,7 +111,7 @@ desktop.example.com {
 | the [reference client](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/basic-host) of MCP Apps | tried: open, take over, hand back |
 | [aos-ui](https://github.com/AlmogBaku/aos-ui) with Hermes | tried: everything |
 | other clients with MCP Apps | not tried yet; they must let an app show a frame from your domain (`frameDomains`) |
-| clients without MCP Apps | the agent can use the browser, but you cannot watch or take over |
+| clients without MCP Apps, such as WhatsApp or Telegram | the agent sends you a link: watch and take over there, then write "done" in the chat |
 
 The server listens on its own machine only. A client on another machine needs a tunnel or a TLS proxy to port 18091.
 
@@ -125,6 +125,7 @@ The server listens on its own machine only. A client on another machine needs a 
 
 - Both ports listen on `127.0.0.1` only. The proxy passes on the live view and nothing else.
 - A live view's address is its only key. It is random, and ends 60 seconds after its last use.
+- A link from the agent works only in the browser where you first press Continue. If it says that it is in use in another browser and that was not you, do not type anything: ask for a new one.
 - A browser reaches the internet. It does not reach this host, private networks, a tailnet or another browser.
 - An agent can run its own code in its browser, and save a login to take along. Log in only for an agent that you trust.
 - With one key for the agent and the view, the client keeps the view's tools away from the agent. When the chat and the agent are separate programs, give each its own key, and never give the agent the chat's.

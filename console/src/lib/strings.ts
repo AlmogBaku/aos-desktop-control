@@ -22,6 +22,13 @@ const en = {
   yoursDetail: "The agent waits until you hand back.",
   handed: "Handed back",
   handedDetail: "The agent continues.",
+  handedLink: "Now go back to your chat and write: done",
+  linkTitle: "Your agent shares its browser with you",
+  linkDetail: "After you continue, this link works only in this browser.",
+  linkContinue: "Continue",
+  linkTaken: "This link is in use in another browser",
+  linkEnded: "This link has ended",
+  linkNew: "Ask your agent for a new one.",
   untold: (message: string) => `The chat did not get the message. Write there: ${message}`,
   takeOver: "Take over",
   doubleClick: "Double-click to take over",
@@ -84,6 +91,13 @@ const he: Strings = {
   yoursDetail: "הסוכן מחכה עד להחזרת השליטה.",
   handed: "השליטה הוחזרה",
   handedDetail: "הסוכן ממשיך.",
+  handedLink: "עכשיו חוזרים לצ'אט וכותבים: סיימתי",
+  linkTitle: "הסוכן שלך משתף איתך את הדפדפן שלו",
+  linkDetail: "אחרי ההמשך, הקישור יעבוד רק בדפדפן הזה.",
+  linkContinue: "המשך",
+  linkTaken: "הקישור כבר בשימוש בדפדפן אחר",
+  linkEnded: "הקישור כבר לא פעיל",
+  linkNew: "אפשר לבקש מהסוכן קישור חדש.",
   untold: (message) => `ההודעה לא הגיעה לצ'אט. לכתוב שם: ${message}`,
   takeOver: "לקיחת שליטה",
   doubleClick: "לחיצה כפולה כדי לקחת שליטה",
@@ -122,6 +136,8 @@ const he: Strings = {
   exitFullscreen: "יציאה ממסך מלא",
 };
 
+export const stringsFor = (locale?: string) => (locale?.startsWith("he") ? he : en);
+
 /** The chat's language and display mode, kept current. */
 export function useHost() {
   const bridge = useBridge();
@@ -133,7 +149,7 @@ export function useHost() {
     return bridge.onContext(read);
   }, [bridge]);
   return {
-    t: ctx?.locale?.startsWith("he") ? he : en,
+    t: stringsFor(ctx?.locale),
     fullscreen: ctx?.displayMode === "fullscreen",
     canFullscreen: ctx?.availableDisplayModes?.includes("fullscreen") ?? false,
   };

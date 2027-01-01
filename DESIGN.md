@@ -31,6 +31,13 @@ what must I do, and what does the screen look like.
 - When the connection is lost, the picture dims.
 - When the chat does not get a message, the view says so and says what to write.
 
+## Behind a link
+
+A chat without MCP Apps gets a link to the same page. It first says whose browser this is and has one action,
+Continue. After that it is the same view, as large as the window. After Hand back it says to go back to the chat
+and write "done", because it cannot write there itself. A link that has ended, or is in use in another browser,
+says so and how to get a new one.
+
 ## Before a recording
 
 Record is there only for a guest, and for a person who wants to teach the agent (`teach`). A normal takeover does not

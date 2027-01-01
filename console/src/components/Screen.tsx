@@ -272,7 +272,7 @@ export function Screen() {
     if (!(await control("hand_back"))) return;
     const message = [t.handBackMessage, saved.current].filter(Boolean).join("\n");
     saved.current = "";
-    await tell(message, { tone: "quiet", title: t.handed, detail: t.handedDetail });
+    await tell(message, { tone: "quiet", title: t.handed, detail: bridge.link ? t.handedLink : t.handedDetail });
     // Back to the chat, where the agent answers.
     if (fullscreen) void bridge.setDisplayMode("inline").catch(() => {});
   };
