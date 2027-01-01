@@ -23,6 +23,9 @@ Browsers open when you ask for one and close by themselves when nobody uses them
 - Lost the name → {{tool: desktop/desktop_list}}.
 - "A new one is open" → the old one closed. Read the page, and type again what was lost.
 - An error about a missing element means that the page changed: read again. Do not repeat the same call.
+- An error from {{tool: desktop/browser_js}} can come after your code ran, when only its answer could not be read. Take a
+  screenshot before you repeat a click that sends something, or it is sent twice.
+- In {{tool: desktop/browser_js}}, return short plain values, and wrap text that is not English in `encodeURIComponent`.
 - "The page asks … and waits" → {{tool: desktop/browser_answer}}. Say yes only to what the task needs.
 - A long page → {{tool: desktop/browser_read}} with the `ref` of the part you need.
 - The other tools cannot do it → your own code with {{tool: desktop/browser_js}}, also for the page's own
@@ -37,6 +40,8 @@ Each browser has a folder. {{tool: desktop/browser_open}} answers with its addre
 
 - **To a website:** `curl -T report.pdf <address>`, then {{tool: desktop/browser_upload}} with the `ref` of the page's
   upload button. Read the page to see that the file is there.
+- "That element does not ask for a file" → the button opened a menu: read, and give the `ref` of the menu item that uploads.
+  An icon without a ref → set `role="button"` and an `aria-label` on it with {{tool: desktop/browser_js}}, then read again.
 - **From a website:** click the download, then `curl <address>` until the file is listed, and
   `curl -O <address>report.pdf`.
 
@@ -90,13 +95,17 @@ yourself on the machine where the tool waits.
 - They ask to see your browser → {{tool: desktop/browser_show}}.
 - The browser tools cannot reach it (a drawing, a drag, a map, a dialog of the browser) →
   {{tool: desktop/browser_show}}, then {{tool: desktop/desktop_look}} and {{tool: desktop/desktop_act}}.
+- To draw a line, use many short `left_click_drag` steps in one {{tool: desktop/desktop_act}} call. A `left_mouse_down` with
+  `mouse_move` keeps only the two ends, so it comes out straight. Take the place from the picture's real size in pixels, and
+  look at the result. An open dialog swallows the drags: answer it first.
 
 When the reason is over and there is more to do, {{tool: desktop/go_headless}}. The page loads again at both
-changes, so type nothing important right before one.
+changes, so everything typed is gone: read the page after each one, and type nothing important right before.
 
 ## Ask the person
 
-For a CAPTCHA, a login, a code sent to them, or a payment detail, on a site where you do the work. Try a CAPTCHA's checkbox once
+For a step that the person does, such as a CAPTCHA or a login, on a site where you do the work. Which steps are
+theirs is for your own instructions or the person to say, not for this skill. Try a CAPTCHA's checkbox once
 yourself; when a puzzle opens, ask.
 
 1. Give the browser's name, and the reason as one sentence that says what to do: "Log in to the bank, then hand back."
@@ -106,8 +115,6 @@ yourself; when a puzzle opens, ask.
 
 - The link works only in the browser where they first open it. For another device, or when they say that it ended or
   is in use, ask again: the answer has a new link. Never open it yourself.
-
-Never ask for a password, a code or a card number in the chat. They type it in the browser.
 
 After they hand back, read the page and look for proof: the CAPTCHA is gone, the account name shows. No
 proof → say what you see and ask again. "A person has control" means the same as asking: end your turn.
