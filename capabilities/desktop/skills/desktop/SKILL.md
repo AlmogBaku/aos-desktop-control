@@ -94,8 +94,9 @@ Cookies and local storage move both ways between your own browser and one here, 
 - **From here,** such as after a person logged in: {{tool: desktop/browser_login}} with `do: save`, and take the file. Set its
   cookies and storage in your browser while the site is open, then open the page again.
 - Read cookies with your browser's own command, not `document.cookie`: that one does not show login cookies.
-- Setting cookies in Chromium (`Network.setCookie`): leave out an `expires` of -1, and when `domain` does not begin with a
-  dot, give `url` in its place. Otherwise the login does not hold.
+- Setting cookies in Chromium (`Network.setCookie`): leave out an `expires` of -1, and a `sameSite` of `None` when
+  `secure` is false. When `domain` does not begin with a dot, give `url` in its place. Look at the answer for each cookie:
+  one that is refused can be the login.
 - Only the login moves, not the open page or what was typed. Check that you are logged in. A site can refuse a login that
   comes from another browser: then stay in the browser where it works.
 - The file is a login: `chmod 600`, never in the chat, and delete it after the move.
