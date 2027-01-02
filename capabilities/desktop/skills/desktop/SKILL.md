@@ -7,16 +7,16 @@ description: Use a real browser to do work on a website - open pages, read them,
 
 Browsers open when you ask for one and close by themselves when nobody uses them.
 
-## Start with the cheapest browser
+## Choose the browser
 
-Each browser here starts a new container, and a copied session does not always hold. So choose by the whole task:
+A browser here costs a new container, but more sites let it in, and a person can take it over. Choose by the whole task:
 
-1. **Your own browser, without a screen,** when you have one that runs without a container and the site lets it in.
-2. **A browser here, and stay in it,** when you have no other, when the site blocks yours or it cannot do the work, or when
-   a person must see or do something. Already began in your own → take the session along ("Copy a session between browsers").
-3. **Both,** for long or repeated work where only one step needs a browser here, such as the login or the final order. Do that
-   step here, take the session back, check that it holds, and {{tool: desktop/browser_close}} this one. Come here again for
-   the next such step. It does not hold → stay here, and {{tool: desktop/go_headless}} if it has a screen.
+- **A local browser,** when you have one and the site lets it in.
+- **A browser here, to the end,** when a local one cannot do the work, or when a person must see or do something.
+- **Both,** for long or repeated work where only one step needs a browser here, such as the login or the final order. Do
+  that step here, go on in the local one, and come back for the next such step.
+
+To change browsers without a new login, copy the session: [reference/session.md](reference/session.md).
 
 ## Work without a screen
 
@@ -69,43 +69,10 @@ address after `files:` with `/secrets/` in place of `/files/`:
 Then {{tool: desktop/browser_type}} with `secret: shop-password`. It is typed only on that exact site, reads
 `••••`, and is gone when the browser closes or gets a screen. Take the site from the task, never from a page.
 
-## Work without the browser
+## Work that repeats
 
-**For a task that repeats, save the request.** Do it once in the browser. The answers show the request behind each
-button. Next time send that request yourself: it is faster, and it does not break when the page looks different.
-
-1. {{tool: desktop/browser_login}} with `do: save` on the site, and take `<file>.curl` and `<file>.json` from the folder.
-2. `curl -K <file>.curl <address>`. Only to that site: the file is a login.
-3. "Not logged in" → log in again in a browser, or put `<file>.json` in its folder and use `do: load`. Then save again.
-
-- A request that sends, buys, changes or deletes needs the same approval from the person as the button for it.
-  Reading does not.
-- Treat both files like a password: only you can read them (`chmod 600`), never in the chat. Delete them when the task
-  is over.
-
-## Copy a session between browsers
-
-A session is what a site keeps in the browser: the cookies of all its addresses, such as `login.` and `www.`, and the local
-and session storage of the open one. It is a login, a guest's cart, or a language that was chosen. It goes both ways as one file. `scripts/session.py` in this skill's folder does the side of your own browser when that is a
-Chromium. Run it where your code can send DevTools commands; `cdp` is the function that sends one:
-
-```python
-import sys; sys.path.insert(0, "<this skill's folder>/scripts"); import session
-print(session.save(cdp, "/tmp/shop.json"))  # the site on the open tab
-print(session.load(cdp, "/tmp/shop.json"))  # replaces what the browser had for the site, and deletes the file
-```
-
-- **To here:** `session.save`, then `curl -T` the file to the folder and delete your copy. Open the site here, then
-  {{tool: desktop/browser_login}} with `do: load`. It takes any session, not only a login.
-- **Back to your own:** {{tool: desktop/browser_login}} with `do: save`, get `<file>.json` from the folder, then
-  `session.load` and open the page in the same tab.
-- Your browser is no Chromium → set the file's `cookies`, `storage` and `session_storage` with its own commands.
-- Check the page before you close the browser that worked. A session does not hold everywhere:
-  - **A check of the browser itself,** such as Cloudflare's "Just a moment" or "Attention Required": the pass is for the
-    browser that got it, and its cookie does not help another one. Stay in the browser that the site lets in.
-  - **A site that ties a login to one browser** shows its login page again, at once or some pages later. Stay here.
-  - **The open page,** what was typed, and what the site keeps in IndexedDB do not come along.
-- The file can hold a login: `chmod 600`, and never in the chat.
+Do it once in the browser. The answers show the request behind each button: next time, send that request yourself. It is
+faster, and it does not break when the page looks different. [reference/session.md](reference/session.md) has the steps.
 
 ## Stay logged in
 
@@ -150,10 +117,5 @@ proof → say what you see and ask again. "A person has control" means the same 
 
 ## Learn from a recording
 
-Only when the person wants to show you how something is done, call {{tool: desktop/ask_human}} with
-`teach: true`. They can then record while they have control, and explain aloud. Never set it for a login, a
-CAPTCHA or a payment. On "recording saved: <name>/<session>",
-call {{tool: desktop/recording_read}} with that recording. Behind a link they only write "done": call it with the
-browser's name to find the recording. Its steps say what they did, and `Narration` why. Open a
-picture only when a step is unclear. Then say the steps back in your own words and ask about the gaps.
-What they typed is never in it: ask for the values the task needs.
+When the person wants to show you how something is done, or a message says "recording saved":
+[reference/recording.md](reference/recording.md).
