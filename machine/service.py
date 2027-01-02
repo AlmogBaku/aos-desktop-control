@@ -344,8 +344,12 @@ class Browser:
     async def back(self) -> dict:
         """The person's Back button: the page before, or out of a pop-up that has none."""
         page, url = self.page, self.page.url
-        if not await page.go_back(wait_until="commit", timeout=LOAD_TIMEOUT_MS) and page.url == url and len(self.context.pages) > 1:
-            await page.close()
+        await page.go_back(wait_until="commit", timeout=LOAD_TIMEOUT_MS)
+        if page.url in (url, "about:blank"):  # nothing before it, or only the empty page that a tab starts with
+            if len(self.context.pages) > 1:
+                await page.close()
+            elif page.url != url:
+                await page.go_forward(wait_until="commit", timeout=LOAD_TIMEOUT_MS)
         return {}
 
     def _asked(self, dialog):
