@@ -85,21 +85,23 @@ button. Next time send that request yourself: it is faster, and it does not brea
 
 ## Move a login between browsers
 
-Cookies and local storage move both ways between your own browser and one here, as one `<file>.json`:
-`{"site": "https://shop.example", "cookies": [...], "storage": {...}}`. A cookie has `name`, `value`, `domain`, `path`,
-`expires`, `httpOnly`, `secure` and `sameSite`.
+Cookies and local storage move both ways, as one file. `scripts/login.py` in this skill's folder does the side of your own
+browser when that is a Chromium. Run it where your code can send DevTools commands; `cdp` is the function that sends one:
 
-- **To here,** such as when a person must take over: write the file from your browser and `curl -T` it to the folder. Open the
-  site here, then {{tool: desktop/browser_login}} with `do: load`.
-- **From here,** such as after a person logged in: {{tool: desktop/browser_login}} with `do: save`, and take the file. Set its
-  cookies and storage in your browser while the site is open, then open the page again.
-- Read cookies with your browser's own command, not `document.cookie`: that one does not show login cookies.
-- Setting cookies in Chromium (`Network.setCookie`): leave out an `expires` of -1, and a `sameSite` of `None` when
-  `secure` is false. When `domain` does not begin with a dot, give `url` in its place. Look at the answer for each cookie:
-  one that is refused can be the login.
-- Only the login moves, not the open page or what was typed. Check that you are logged in. A site can refuse a login that
-  comes from another browser: then stay in the browser where it works.
-- The file is a login: `chmod 600`, never in the chat, and delete it after the move.
+```python
+import sys; sys.path.insert(0, "<this skill's folder>/scripts"); import login
+print(login.save(cdp, "/tmp/shop.json"))  # the site on the open tab
+print(login.load(cdp, "/tmp/shop.json"))  # also deletes the file
+```
+
+- **To here,** such as when a person must take over: `login.save`, then `curl -T` the file to the folder and delete your copy.
+  Open the site here, then {{tool: desktop/browser_login}} with `do: load`.
+- **Back to your own,** such as after a person logged in: {{tool: desktop/browser_login}} with `do: save`, get `<file>.json`
+  from the folder, then `login.load` and open the page.
+- Check that you are logged in before you close the browser here. "The browser refused" or a login page → stay here.
+- Your browser is no Chromium → set the file's `cookies` and `storage` with its own commands.
+- Only the login moves, not the open page or what was typed.
+- The file is a login: `chmod 600`, and never in the chat.
 
 ## Stay logged in
 
