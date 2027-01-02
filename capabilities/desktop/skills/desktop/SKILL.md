@@ -9,14 +9,14 @@ Browsers open when you ask for one and close by themselves when nobody uses them
 
 ## Start with the cheapest browser
 
-Each browser here starts a new container. So go up only when you must, and come back down:
+Each browser here starts a new container, and a copied session does not always hold. So choose by the whole task:
 
-1. **Your own browser, without a screen.** When you have another browser tool that runs without a container, start there.
-2. **A browser here,** when you have no other, when the site blocks yours or it cannot do the step, or when a person must
-   see or do something. Take the session along ("Copy a session between browsers").
-3. **Back to your own,** when that step is done and there is more to do: take the session back, check that it holds, and
-   {{tool: desktop/browser_close}} this one. It does not hold, or the site blocks yours → stay here, and
-   {{tool: desktop/go_headless}} if it has a screen.
+1. **Your own browser, without a screen,** when you have one that runs without a container and the site lets it in.
+2. **A browser here, and stay in it,** when you have no other, when the site blocks yours or it cannot do the work, or when
+   a person must see or do something. Already began in your own → take the session along ("Copy a session between browsers").
+3. **Both,** for long or repeated work where only one step needs a browser here, such as the login or the final order. Do that
+   step here, take the session back, check that it holds, and {{tool: desktop/browser_close}} this one. Come here again for
+   the next such step. It does not hold → stay here, and {{tool: desktop/go_headless}} if it has a screen.
 
 ## Work without a screen
 
