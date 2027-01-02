@@ -1,11 +1,16 @@
 ---
 name: desktop
-description: Use a real browser to do work on a website - open pages, read them, click, fill in forms, upload and download files, stay logged in, use a page with the mouse, and let the person take over or show you how. Use when a task needs a site that a plain fetch cannot handle (a login, a form, a page built by JavaScript, a CAPTCHA), when the person asks to see your browser or to record what they do, or when a message says "recording saved". Do NOT use to read a public page that a web search or fetch tool can read, and not for a guest's recording; that is the segment skill.
+description: Use a real browser to do work on a website - open pages, read them, click, fill in forms, upload and download files, stay logged in, use a page with the mouse, and let the person take over or show you how. Use when a task needs a site that a plain fetch cannot handle (a login, a form, a page built by JavaScript, a CAPTCHA), when the person asks to see your browser or to record what they do, or when a message says "recording saved". Do NOT use for a page that a web search, a fetch tool or a browser tool of your own can handle, and not for a guest's recording; that is the segment skill.
 ---
 
 # desktop
 
 Browsers open when you ask for one and close by themselves when nobody uses them.
+
+**Your own browser comes first.** Each browser here starts a new container. When you have another browser tool that
+runs without one, use that for a page that needs no more than reading and clicking. Open one here when you have no
+other, when it fails, or when the work needs what only this one has: a person who takes over, a login that is kept, or a screen.
+A page does not move from one to the other, so start here when you already know that you need it.
 
 ## Work without a screen
 
@@ -23,9 +28,6 @@ Browsers open when you ask for one and close by themselves when nobody uses them
 - Lost the name → {{tool: desktop/desktop_list}}.
 - "A new one is open" → the old one closed. Read the page, and type again what was lost.
 - An error about a missing element means that the page changed: read again. Do not repeat the same call.
-- An error from {{tool: desktop/browser_js}} can come after your code ran, when only its answer could not be read. Take a
-  screenshot before you repeat a click that sends something, or it is sent twice.
-- In {{tool: desktop/browser_js}}, return short plain values, and wrap text that is not English in `encodeURIComponent`.
 - "The page asks … and waits" → {{tool: desktop/browser_answer}}. Say yes only to what the task needs.
 - A long page → {{tool: desktop/browser_read}} with the `ref` of the part you need.
 - The other tools cannot do it → your own code with {{tool: desktop/browser_js}}, also for the page's own
@@ -95,9 +97,6 @@ yourself on the machine where the tool waits.
 - They ask to see your browser → {{tool: desktop/browser_show}}.
 - The browser tools cannot reach it (a drawing, a drag, a map, a dialog of the browser) →
   {{tool: desktop/browser_show}}, then {{tool: desktop/desktop_look}} and {{tool: desktop/desktop_act}}.
-- To draw a line, use many short `left_click_drag` steps in one {{tool: desktop/desktop_act}} call. A `left_mouse_down` with
-  `mouse_move` keeps only the two ends, so it comes out straight. Take the place from the picture's real size in pixels, and
-  look at the result. An open dialog swallows the drags: answer it first.
 
 When the reason is over and there is more to do, {{tool: desktop/go_headless}}. The page loads again at both
 changes, so everything typed is gone: read the page after each one, and type nothing important right before.
