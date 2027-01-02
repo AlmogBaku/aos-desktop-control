@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { ArrowLeft, Circle, Hand, Square } from "lucide-react";
+import { ArrowLeft, Circle, ClipboardPaste, Hand, Square, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Consent } from "./Consent";
 import { Frame, type Tone } from "./Frame";
@@ -62,6 +62,7 @@ export function Screen() {
   const [note, setNote] = useState<Note | null>(null);
   const [consent, setConsent] = useState(false);
   const [hint, setHint] = useState(false);
+  const [pasting, setPasting] = useState(false);
   const [busy, setBusy] = useState<"" | "open" | "take" | "hand_back" | "back" | "record">("");
 
   /** Asks what the desktop is doing; false when it is worth asking again soon. */
@@ -264,6 +265,18 @@ export function Screen() {
     return ok;
   };
 
+  const send = (text: string) => {
+    setPasting(false);
+    // The chat's sandbox can take this page's origin away, so there is none to name.
+    live.current?.contentWindow?.postMessage({ type: "aos-desktop-control:paste", text }, "*");
+  };
+  /** A chat lets no view read the clipboard: then the person pastes into a field here. */
+  const paste = async () => {
+    const text = await navigator.clipboard?.readText().catch(() => "");
+    if (text) send(text);
+    else setPasting(true);
+  };
+
   const handBack = async () => {
     if (recording && !(await stop())) return;
     // The screen keeps the shape it has now, whatever becomes of this view.
@@ -320,22 +333,27 @@ export function Screen() {
     );
   } else if (yours) {
     says = note ?? { tone: "yours", title: t.yours, detail: status.reason || t.yoursDetail };
-    actions = !consent && (
-      <>
-        <Button onClick={handBack} disabled={!!busy}>
-          {t.handBack}
-        </Button>
-        <Button look="quiet" onClick={() => control("back")} disabled={!!busy}>
-          <ArrowLeft className="rtl:-scale-x-100" />
-          {t.back}
-        </Button>
-        {status.teach && (
-          <Button ref={record} look="quiet" onClick={() => setConsent(true)} disabled={!!busy}>
-            <Circle className="fill-current" />
-            {t.record}
+    actions = pasting ? (
+      <PasteField onText={send} onClose={() => setPasting(false)} />
+    ) : (
+      !consent && (
+        <>
+          <Button onClick={handBack} disabled={!!busy} className="max-[479px]:min-w-0 max-[479px]:flex-1 max-[479px]:px-3">
+            <span className="truncate">{t.handBack}</span>
           </Button>
-        )}
-      </>
+          <Button look="tool" aria-label={t.back} title={t.back} onClick={() => control("back")} disabled={!!busy}>
+            <ArrowLeft className="rtl:-scale-x-100" />
+          </Button>
+          <Button look="tool" aria-label={t.paste} title={t.paste} onClick={paste} disabled={!!busy} className="hidden pointer-coarse:inline-flex">
+            <ClipboardPaste />
+          </Button>
+          {status.teach && (
+            <Button ref={record} look="tool" aria-label={t.record} title={t.record} onClick={() => setConsent(true)} disabled={!!busy}>
+              <Circle className="fill-current text-rec" />
+            </Button>
+          )}
+        </>
+      )
     );
   } else {
     const failed = note?.title === t.didNotWork;
@@ -386,6 +404,44 @@ export function Screen() {
         </div>
       )}
     </Frame>
+  );
+}
+
+/** Takes the place of the buttons for one paste, or for a text typed here and sent with Enter. */
+function PasteField({ onText, onClose }: { onText: (text: string) => void; onClose: () => void }) {
+  const { t } = useHost();
+  return (
+    <form
+      className="flex min-w-0 flex-1 gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const text = String(new FormData(e.currentTarget).get("text"));
+        if (text) onText(text);
+      }}
+    >
+      <input
+        name="text"
+        autoFocus
+        autoComplete="off"
+        autoCapitalize="off"
+        autoCorrect="off"
+        spellCheck={false}
+        dir="auto"
+        enterKeyHint="send"
+        aria-label={t.pasteHere}
+        placeholder={t.pasteHere}
+        onPaste={(e) => {
+          e.preventDefault();
+          const text = e.clipboardData.getData("text/plain");
+          if (text) onText(text);
+        }}
+        onKeyDown={(e) => e.key === "Escape" && onClose()}
+        className="h-9 min-w-0 flex-1 rounded-lg border bg-card px-3 text-base text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11"
+      />
+      <Button look="icon" aria-label={t.cancel} title={t.cancel} onClick={onClose}>
+        <X />
+      </Button>
+    </form>
   );
 }
 

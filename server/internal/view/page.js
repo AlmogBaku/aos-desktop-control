@@ -14,6 +14,10 @@
     Object.defineProperty(e, "__selkiesClipReplay", { value: true }); // Selkies' mark for a key it held back for the clipboard
     window.dispatchEvent(e);
   };
+  const paste = (text) => {
+    postMessage({ type: "clipboardUpdateFromUI", text }, location.origin);
+    setTimeout(() => (send("keydown"), send("keyup")), 100); // the text first, then the key that pastes it
+  };
   // Selkies' own text fields, such as its clipboard panel, paste by themselves.
   const field = (el) => el.id !== "overlayInput" && /^(INPUT|TEXTAREA)$/.test(el.tagName);
 
@@ -63,11 +67,12 @@
     (e) => {
       if (field(e.target)) return;
       e.preventDefault();
-      postMessage({ type: "clipboardUpdateFromUI", text: e.clipboardData.getData("text/plain") }, location.origin);
-      setTimeout(() => (send("keydown"), send("keyup")), 100); // the text first, then the key that pastes it
+      paste(e.clipboardData.getData("text/plain"));
     },
     true,
   );
+  // A phone has no key for it: the button is in the chat's view.
+  addEventListener("message", (e) => e.source === parent && e.data?.type === "aos-desktop-control:paste" && paste(String(e.data.text)));
   addEventListener(
     "click",
     (e) => {

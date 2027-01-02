@@ -82,6 +82,23 @@ it("says what the agent needs, and hands back with a message to the chat", async
   expect(said).toEqual(["I'm done on the desktop. It's yours again, please continue."]);
 });
 
+it("pastes what it can read, and else what the person pastes into the field", async () => {
+  server.human = true;
+  show(chat("m-1"));
+  const picture = await screen.findByTitle<HTMLIFrameElement>("Live desktop");
+  const sent = vi.spyOn(picture.contentWindow!, "postMessage").mockImplementation(() => {});
+  const readText = vi.fn().mockResolvedValueOnce("from a link").mockRejectedValue(new Error("not in a chat"));
+  vi.stubGlobal("navigator", Object.create(navigator, { clipboard: { value: { readText } } }));
+  await press("Paste");
+  await waitFor(() => expect(sent).toHaveBeenLastCalledWith({ type: "aos-desktop-control:paste", text: "from a link" }, "*"));
+  await press("Paste");
+  await userEvent.click(await screen.findByLabelText("Paste or type here"));
+  await userEvent.paste("in a chat");
+  expect(sent).toHaveBeenLastCalledWith({ type: "aos-desktop-control:paste", text: "in a chat" }, "*");
+  await screen.findByRole("button", { name: "Done, hand back" });
+  vi.unstubAllGlobals();
+});
+
 it("takes over on a double-click on the picture, and only says so on a single one", async () => {
   show(chat("m-1"));
   const picture = await screen.findByTitle<HTMLIFrameElement>("Live desktop");
