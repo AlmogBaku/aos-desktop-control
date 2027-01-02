@@ -143,12 +143,21 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("s3cret", str(said))
         self.assertEqual(await self.app.app[service.BROWSER].page.evaluate("document.querySelector('#pin').value"), "s3cret pass")
 
-    async def test_a_request_that_is_not_text_does_not_fail_the_action(self):
+    async def test_a_request_is_told_also_when_it_is_packed_or_holds_a_file(self):
         await self.start("/")
-        send = "await fetch('/api/track', {method: 'POST', body: new Uint8Array([31, 139, 8, 0, 255])}); return 'done'"
-        got = await self.act("js", code=send)
-        self.assertEqual(got.get("text"), "done", got)
-        self.assertIn("/api/track -> 409\n  sent: (not text)", "\n".join(got["news"]))
+        packed = """const s = new Blob(['{"item":"shirt","pass":"hunter2: x"}']).stream().pipeThrough(new CompressionStream('gzip'));
+            await fetch('/api/packed', {method: 'POST', body: await new Response(s).arrayBuffer()}); return 'done'"""
+        form = """const f = new FormData(); f.append('title', 'My file'); f.append('file', new Blob([new Uint8Array([137, 0, 255])]), 'a.png');
+            await fetch('/api/form', {method: 'POST', body: f}); return 'done'"""
+        for code, parts in (packed, ['sent: {"item":"shirt","pass":"••••"}']), (form, ["My file", "a.png"]):
+            got = await self.act("js", code=code)
+            self.assertEqual(got.get("text"), "done", got)
+            for part in [*parts, "-> 409", "sold out"]:
+                self.assertIn(part, "\n".join(got["news"]))
+
+    async def test_js_may_return_what_holds_itself(self):
+        await self.start("/")
+        self.assertIn("'n': 1", (await self.act("js", code="const a = {n: 1}; a.self = a; return a")).get("text", ""))
 
     async def test_what_a_person_sent_is_not_told(self):
         await self.start("/")

@@ -27,6 +27,7 @@ import re
 import secrets
 import signal
 import traceback
+import zlib
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import quote, quote_plus, urlsplit
@@ -94,6 +95,15 @@ def origin(url: str) -> str:
 def short(text: str, n: int) -> str:
     text = " ".join(text.split())
     return text if len(text) <= n else text[:n] + "…"
+
+
+def readable(body: bytes) -> str:
+    """A body as text: unpacked when it is gzip, and with a mark for each byte that is not text, such as a file in a form."""
+    try:
+        body = zlib.decompressobj(wbits=31).decompress(body, 1_000_000)
+    except zlib.error:
+        pass
+    return body.decode(errors="replace")
 
 
 def unpinned(env: dict, *names: str) -> dict:
@@ -396,12 +406,8 @@ class Browser:
 
         async def line(request) -> str:
             says = f"{request.method} {clean(request.url, 300)}"
-            try:
-                sent = request.method != "GET" and request.post_data
-            except UnicodeDecodeError:  # such as a compressed body
-                sent = "(not text)"
-            if sent:
-                says += f"\n  sent: {clean(sent, 500)}"
+            if request.method != "GET" and request.post_data_buffer:
+                says += f"\n  sent: {clean(readable(request.post_data_buffer), 500)}"
             try:
                 async with asyncio.timeout_at(until):
                     response = await request.response()
@@ -411,10 +417,10 @@ class Browser:
                         return f"{says}\n  failed: {request.failure}"
                     says = says.replace("\n", f" -> {response.status}\n", 1) if "\n" in says else f"{says} -> {response.status}"
                     if response.status >= 400 or request.method != "GET" and request.resource_type != "document":
-                        says += f"\n  answer: {clean(await response.text(), 500)}"
+                        says += f"\n  answer: {clean(readable(await response.body()), 500)}"
             except TimeoutError:
                 says += "\n  no answer yet"
-            except (PlaywrightError, UnicodeDecodeError):  # the page moved on, or it is not text
+            except PlaywrightError:  # the page moved on
                 pass
             return says
 
@@ -526,7 +532,10 @@ class Browser:
             got = await asyncio.wait_for(self.page.evaluate("async () => {" + (a.get("code") or "") + "\n}"), SCRIPT_S)
         except TimeoutError:
             raise Refused(f"the code did not end in {SCRIPT_S} seconds")
-        text = got if isinstance(got, str) else json.dumps(got, ensure_ascii=False, default=str)
+        try:
+            text = got if isinstance(got, str) else json.dumps(got, ensure_ascii=False, default=str)
+        except ValueError:  # it holds itself
+            text = str(got)
         text = hide(text, await self._secrets(strict=False) + [v for _, v in self.secrets.values()])
         return {"text": text if len(text) <= MAX_SNAPSHOT else text[:MAX_SNAPSHOT] + "\n[cut: return less]"}
 
