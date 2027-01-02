@@ -35,6 +35,7 @@ const en = {
   takingOver: "Taking over…",
   didNotWork: "That did not work. Try again.",
   handBack: "Done, hand back",
+  back: "Back",
   /** What the chat receives on hand back, so that the agent continues by itself. */
   handBackMessage: "I'm done on the desktop. It's yours again, please continue.",
   ready: "Show the step here",
@@ -104,6 +105,7 @@ const he: Strings = {
   takingOver: "רק רגע…",
   didNotWork: "זה לא הצליח. אפשר לנסות שוב.",
   handBack: "סיימתי, להחזיר",
+  back: "חזרה",
   handBackMessage: "סיימתי בשולחן העבודה. השליטה שוב אצלך, אפשר להמשיך.",
   ready: "כאן מדגימים את השלב",
   readyDetail: "רק הדפדפן הזה מוקלט, שום דבר אחר במחשב שלך.",

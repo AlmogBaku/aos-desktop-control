@@ -65,6 +65,7 @@ func (b *Backend) Start(_ context.Context, name string, mode machine.Mode) (*mac
 		reply(w, map[string]any{})
 	})
 	mux.HandleFunc("POST /toolbar", f.toolbars)
+	mux.HandleFunc("POST /back", func(w http.ResponseWriter, _ *http.Request) { reply(w, map[string]any{}) })
 	mux.HandleFunc("POST /api/computer-use", func(w http.ResponseWriter, _ *http.Request) { reply(w, map[string]any{"data": "iVBORw0KGgo="}) })
 	mux.HandleFunc("GET /api/websockets", f.live)
 	srv := httptest.NewServer(mux)

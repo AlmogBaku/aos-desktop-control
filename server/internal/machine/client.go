@@ -124,6 +124,14 @@ func (m *Machine) Toolbar(ctx context.Context, show bool) error {
 	return err
 }
 
+// Back shows the page before, or closes a pop-up that has none.
+func (m *Machine) Back(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, actionTimeout)
+	defer cancel()
+	_, err := m.post(ctx, m.Helper, "/back", map[string]any{})
+	return err
+}
+
 // Use runs one action on the screen, in Anthropic's computer use vocabulary.
 func (m *Machine) Use(ctx context.Context, action map[string]any) (map[string]any, error) {
 	ctx, cancel := context.WithTimeout(ctx, actionTimeout)

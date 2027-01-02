@@ -37,7 +37,7 @@ type (
 	}
 	controlIn struct {
 		Handle string `json:"handle" jsonschema:"the handle the opening tool returned"`
-		Do     string `json:"do" jsonschema:"take or hand_back"`
+		Do     string `json:"do" jsonschema:"take, hand_back, or back for the page before"`
 	}
 	speechIn struct {
 		Handle string `json:"handle" jsonschema:"the handle the opening tool returned"`
@@ -151,15 +151,17 @@ func addPersonTools(s *mcp.Server, o Options) {
 		func(_ context.Context, sess *session.Session, _ handleIn) (statusOut, error) {
 			return status(o, sess), nil
 		})
-	personTool(s, o, "control", "Take control of the desktop, or hand it back to the agent.",
+	personTool(s, o, "control", "Take control of the desktop, go back a page in it, or hand it back to the agent.",
 		func(in controlIn) string { return in.Handle },
 		func(ctx context.Context, sess *session.Session, in controlIn) (statusOut, error) {
-			err := errors.New("do must be take or hand_back")
+			err := errors.New("do must be take, hand_back or back")
 			switch in.Do {
 			case "take":
 				err = sess.Take(ctx)
 			case "hand_back":
 				err = sess.HandBack(ctx)
+			case "back":
+				err = sess.Back(ctx)
 			}
 			return status(o, sess), err
 		})
