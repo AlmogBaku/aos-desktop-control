@@ -11,8 +11,8 @@ Browsers open when you ask for one and close by themselves when nobody uses them
 
 Each browser here starts a new container, and a copied session does not always hold. So choose by the whole task:
 
-1. **A local browser, without a screen,** when the site lets it in. Any that is already there will do: Chrome, Chromium or
-   Camoufox (camoucat), through a browser tool of yours or your own code. Below, this is "your own browser".
+1. **A local browser, without a screen,** when the site lets it in. Any that is already there will do, such as Chrome,
+   Firefox or Camoufox (camoucat), through a browser tool of yours or your own code. Below, this is "your own browser".
 2. **A browser here, and stay in it,** when you have no other, when the site blocks yours or it cannot do the work, or when
    a person must see or do something. Already began in your own → take the session along ("Copy a session between browsers").
 3. **Both,** for long or repeated work where only one step needs a browser here, such as the login or the final order. Do that
