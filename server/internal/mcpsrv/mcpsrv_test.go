@@ -178,8 +178,14 @@ func TestEachRoleHasItsOwnTools(t *testing.T) {
 			t.Errorf("%s %s: %d %q", x.method, x.path, code, got)
 		}
 	}
+	if _, ok := call(chat, "control", map[string]any{"handle": handle, "do": "back"}); ok {
+		t.Error("back works while the agent has control")
+	}
 	if _, ok := call(chat, "control", map[string]any{"handle": handle, "do": "take"}); !ok {
 		t.Error("the person cannot take over")
+	}
+	if _, ok := call(chat, "control", map[string]any{"handle": handle, "do": "back"}); !ok {
+		t.Error("the person cannot go back a page")
 	}
 	if code, _ := fetch(t, "PUT", folder+"late.pdf", "bytes"); code != 409 {
 		t.Errorf("the agent puts a file in while a person has control: %d", code)

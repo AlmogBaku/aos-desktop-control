@@ -51,7 +51,10 @@ into text. The voice is a choice. Recording starts only from that notice.
 
 Taking over goes to full screen, and so does a guest's recording. The page inside then becomes as narrow
 as a browser window can (500 px), so sites show their mobile layout, and it changes back on a wider view.
-A phone held on its side gets the desktop layout. Selkies' toolbar opens the phone's keyboard. Targets are 44 px for a
+A phone held on its side gets the desktop layout. Selkies' toolbar opens the phone's keyboard.
+The main action keeps its words and takes the room that is left; the tools beside it (back, paste, record) are icons with
+a name. Paste shows only for a finger. It reads the clipboard where it may; in a chat it may not, so a field takes the
+place of the buttons, for one paste or one line typed there. Targets are 44 px for a
 finger, 36 px for a mouse.
 
 ## Colour and type

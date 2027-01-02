@@ -5,6 +5,7 @@ const LOOKS = {
   primary: "bg-primary text-primary-foreground hover:bg-primary-hover",
   rec: "bg-rec text-rec-foreground hover:opacity-90",
   quiet: "border bg-card text-foreground hover:bg-muted",
+  tool: "w-9 border bg-card px-0 text-foreground hover:bg-muted pointer-coarse:w-11",
   icon: "w-9 px-0 text-muted-foreground hover:bg-muted hover:text-foreground pointer-coarse:w-11",
 };
 

@@ -143,6 +143,52 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("s3cret", str(said))
         self.assertEqual(await self.app.app[service.BROWSER].page.evaluate("document.querySelector('#pin').value"), "s3cret pass")
 
+    async def test_a_request_is_told_also_when_it_is_packed_or_holds_a_file(self):
+        await self.start("/")
+        packed = """const s = new Blob(['{"item":"shirt","pass":"hunter2: x"}']).stream().pipeThrough(new CompressionStream('gzip'));
+            await fetch('/api/packed', {method: 'POST', body: await new Response(s).arrayBuffer()}); return 'done'"""
+        form = """const f = new FormData(); f.append('title', 'My file'); f.append('file', new Blob([new Uint8Array([137, 0, 255])]), 'a.png');
+            await fetch('/api/form', {method: 'POST', body: f}); return 'done'"""
+        long = "await fetch('/api/long', {method: 'POST', body: 'x'.repeat(5000) + 'end'}); return 'done'"
+        for code, parts in (packed, ['sent: {"item":"shirt","pass":"••••"}']), (form, ["My file", "a.png"]), (long, ["xend"]):
+            got = await self.act("js", code=code)
+            self.assertEqual(got.get("text"), "done", got)
+            for part in [*parts, "-> 409", "sold out"]:
+                self.assertIn(part, "\n".join(got["news"]))
+
+    async def test_js_answers_with_more_than_json(self):
+        await self.start("/")
+        code = """const a = {n: 1, big: 10n, map: new Map([["k", new Set([1, 2])]]), head: new Headers({x: "y"}), bytes: new Uint8Array([7]),
+            when: new Date(0), item: document.querySelector('#o'), same: [1]}; a.self = a; a.again = a.same;
+            a.error = Object.assign(new TypeError("bad"), {code: 5}); return a"""
+        got = json.loads((await self.act("js", code=code))["text"])
+        error = got.pop("error")
+        self.assertEqual((error["name"], error["message"], error["code"]), ("TypeError", "bad", 5))
+        self.assertEqual(got, {"n": 1, "big": "10", "map": {"k": [1, 2]}, "head": {"x": "y"}, "bytes": [7], "when": "1970-01-01T00:00:00.000Z",
+                               "item": '<p id="o"></p>', "same": [1], "self": "[circular]", "again": [1]})
+        self.assertIn('{"code":5}', (await self.act("js", code="throw {code: 5}"))["error"])
+        self.assertIn("TypeError: bad", (await self.act("js", code="throw new TypeError('bad')"))["error"])
+        self.assertEqual((await self.act("js", code="1"))["text"], "null")
+
+    async def test_back_leaves_a_page_and_a_pop_up(self):
+        await self.start("/")
+        browser = self.app.app[service.BROWSER]
+
+        async def back():
+            async with self.http.post(self.api + "/back") as r:
+                self.assertEqual(await r.json(), {})
+
+        await back()  # nothing before it: not the empty page that the browser starts with
+        self.assertEqual(browser.page.url, self.base + "/")
+        await browser.page.goto(self.base + "/who")
+        await back()
+        self.assertEqual(browser.page.url, self.base + "/")
+        async with browser.context.expect_page():
+            await browser.page.click("text=Sign in")
+        await browser.page.wait_for_url("**/popup")
+        await back()
+        self.assertEqual([p.url for p in browser.context.pages], [self.base + "/"])
+
     async def test_what_a_person_sent_is_not_told(self):
         await self.start("/")
         page = self.app.app[service.BROWSER].page
@@ -171,7 +217,7 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_js_reaches_the_variables_of_the_page(self):
         await self.start("/")
-        self.assertEqual((await self.act("js", code="return [typeof shop, window.wrappedJSObject.shop.id]"))["text"], '["undefined", "s1"]')
+        self.assertEqual((await self.act("js", code="return [typeof shop, window.wrappedJSObject.shop.id]"))["text"], '["undefined","s1"]')
 
     async def test_several_steps_are_told_at_once(self):
         await self.start("/")
