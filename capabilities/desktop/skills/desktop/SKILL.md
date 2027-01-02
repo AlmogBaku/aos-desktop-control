@@ -1,11 +1,22 @@
 ---
 name: desktop
-description: Use a real browser to do work on a website - open pages, read them, click, fill in forms, upload and download files, stay logged in, use a page with the mouse, and let the person take over or show you how. Use when a task needs a site that a plain fetch cannot handle (a login, a form, a page built by JavaScript, a CAPTCHA), when the person asks to see your browser or to record what they do, or when a message says "recording saved". Do NOT use to read a public page that a web search or fetch tool can read, and not for a guest's recording; that is the segment skill.
+description: Use a real browser to do work on a website - open pages, read them, click, fill in forms, upload and download files, stay logged in, use a page with the mouse, and let the person take over or show you how. Use when a task needs a site that a plain fetch cannot handle (a login, a form, a page built by JavaScript, a CAPTCHA), when the person asks to see your browser or to record what they do, or when a message says "recording saved". Do NOT use for a page that a web search, a fetch tool or a browser tool of your own can handle, and not for a guest's recording; that is the segment skill.
 ---
 
 # desktop
 
 Browsers open when you ask for one and close by themselves when nobody uses them.
+
+## Start with the cheapest browser
+
+Each browser here starts a new container, and a copied session does not always hold. So choose by the whole task:
+
+1. **Your own browser, without a screen,** when you have one that runs without a container and the site lets it in.
+2. **A browser here, and stay in it,** when you have no other, when the site blocks yours or it cannot do the work, or when
+   a person must see or do something. Already began in your own → take the session along ("Copy a session between browsers").
+3. **Both,** for long or repeated work where only one step needs a browser here, such as the login or the final order. Do that
+   step here, take the session back, check that it holds, and {{tool: desktop/browser_close}} this one. Come here again for
+   the next such step. It does not hold → stay here, and {{tool: desktop/go_headless}} if it has a screen.
 
 ## Work without a screen
 
@@ -37,6 +48,8 @@ Each browser has a folder. {{tool: desktop/browser_open}} answers with its addre
 
 - **To a website:** `curl -T report.pdf <address>`, then {{tool: desktop/browser_upload}} with the `ref` of the page's
   upload button. Read the page to see that the file is there.
+- "That element does not ask for a file" → the button opened a menu: read, and give the `ref` of the menu item that uploads.
+  An icon without a ref → set `role="button"` and an `aria-label` on it with {{tool: desktop/browser_js}}, then read again.
 - **From a website:** click the download, then `curl <address>` until the file is listed, and
   `curl -O <address>report.pdf`.
 
@@ -70,6 +83,30 @@ button. Next time send that request yourself: it is faster, and it does not brea
 - Treat both files like a password: only you can read them (`chmod 600`), never in the chat. Delete them when the task
   is over.
 
+## Copy a session between browsers
+
+A session is a site's cookies and local storage: a login, a guest's cart, a language or a store that was chosen. It goes
+both ways as one file. `scripts/session.py` in this skill's folder does the side of your own browser when that is a
+Chromium. Run it where your code can send DevTools commands; `cdp` is the function that sends one:
+
+```python
+import sys; sys.path.insert(0, "<this skill's folder>/scripts"); import session
+print(session.save(cdp, "/tmp/shop.json"))  # the site on the open tab
+print(session.load(cdp, "/tmp/shop.json"))  # replaces what the browser had for the site, and deletes the file
+```
+
+- **To here:** `session.save`, then `curl -T` the file to the folder and delete your copy. Open the site here, then
+  {{tool: desktop/browser_login}} with `do: load`. It takes any session, not only a login.
+- **Back to your own:** {{tool: desktop/browser_login}} with `do: save`, get `<file>.json` from the folder, then
+  `session.load` and open the page.
+- Your browser is no Chromium → set the file's `cookies` and `storage` with its own commands.
+- Check the page before you close the browser that worked. A session does not hold everywhere:
+  - **A check of the browser itself,** such as Cloudflare's "Just a moment" or "Attention Required": the pass is for the
+    browser that got it, and its cookie does not help another one. Stay in the browser that the site lets in.
+  - **A site that ties a login to one browser** shows its login page again, at once or some pages later. Stay here.
+  - **The open page,** what was typed, and what the site keeps in session storage or IndexedDB do not come along.
+- The file can hold a login: `chmod 600`, and never in the chat.
+
 ## Stay logged in
 
 Give `logins` when you open a browser for work that needs an account next time too, such as
@@ -92,11 +129,12 @@ yourself on the machine where the tool waits.
   {{tool: desktop/browser_show}}, then {{tool: desktop/desktop_look}} and {{tool: desktop/desktop_act}}.
 
 When the reason is over and there is more to do, {{tool: desktop/go_headless}}. The page loads again at both
-changes, so type nothing important right before one.
+changes, so everything typed is gone: read the page after each one, and type nothing important right before.
 
 ## Ask the person
 
-For a CAPTCHA, a login, a code sent to them, or a payment detail, on a site where you do the work. Try a CAPTCHA's checkbox once
+For a step that the person does, such as a CAPTCHA or a login, on a site where you do the work. Which steps are
+theirs is for your own instructions or the person to say, not for this skill. Try a CAPTCHA's checkbox once
 yourself; when a puzzle opens, ask.
 
 1. Give the browser's name, and the reason as one sentence that says what to do: "Log in to the bank, then hand back."
@@ -106,8 +144,6 @@ yourself; when a puzzle opens, ask.
 
 - The link works only in the browser where they first open it. For another device, or when they say that it ended or
   is in use, ask again: the answer has a new link. Never open it yourself.
-
-Never ask for a password, a code or a card number in the chat. They type it in the browser.
 
 After they hand back, read the page and look for proof: the CAPTCHA is gone, the account name shows. No
 proof → say what you see and ask again. "A person has control" means the same as asking: end your turn.
