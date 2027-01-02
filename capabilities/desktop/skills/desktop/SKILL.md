@@ -7,10 +7,16 @@ description: Use a real browser to do work on a website - open pages, read them,
 
 Browsers open when you ask for one and close by themselves when nobody uses them.
 
-**Your own browser comes first.** Each browser here starts a new container. When you have another browser tool that
-runs without one, use that for a page that needs no more than reading and clicking. Open one here when you have no
-other, when it fails, or when the work needs what only this one has: a person who takes over, a login that is kept, or a screen.
-Then take the login along ("Move a login between browsers"): do not start over, and do not ask the person to log in twice.
+## Start with the cheapest browser
+
+Each browser here starts a new container. So go up only when you must, and come back down:
+
+1. **Your own browser, without a screen.** When you have another browser tool that runs without a container, start there.
+2. **A browser here,** when you have no other, when the site blocks yours or it cannot do the step, or when a person must
+   see or do something. Take the login along ("Move a login between browsers").
+3. **Back to your own,** when that step is done and there is more to do: take the login back, check that it holds, and
+   {{tool: desktop/browser_close}} this one. It does not hold, or the site blocks yours → stay here, and
+   {{tool: desktop/go_headless}} if it has a screen.
 
 ## Work without a screen
 
@@ -91,7 +97,7 @@ Cookies and local storage move both ways between your own browser and one here, 
 - Setting cookies in Chromium (`Network.setCookie`): leave out an `expires` of -1, and when `domain` does not begin with a
   dot, give `url` in its place. Otherwise the login does not hold.
 - Only the login moves, not the open page or what was typed. Check that you are logged in. A site can refuse a login that
-  comes from another browser: then log in there.
+  comes from another browser: then stay in the browser where it works.
 - The file is a login: `chmod 600`, never in the chat, and delete it after the move.
 
 ## Stay logged in
