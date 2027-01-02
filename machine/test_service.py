@@ -178,6 +178,8 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
             async with self.http.post(self.api + "/back") as r:
                 self.assertEqual(await r.json(), {})
 
+        await back()  # nothing before it: not the empty page that the browser starts with
+        self.assertEqual(browser.page.url, self.base + "/")
         await browser.page.goto(self.base + "/who")
         await back()
         self.assertEqual(browser.page.url, self.base + "/")
