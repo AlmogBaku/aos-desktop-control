@@ -10,7 +10,7 @@ Browsers open when you ask for one and close by themselves when nobody uses them
 **Your own browser comes first.** Each browser here starts a new container. When you have another browser tool that
 runs without one, use that for a page that needs no more than reading and clicking. Open one here when you have no
 other, when it fails, or when the work needs what only this one has: a person who takes over, a login that is kept, or a screen.
-A page does not move from one to the other, so start here when you already know that you need it.
+Then take the login along ("Move a login between browsers"): do not start over, and do not ask the person to log in twice.
 
 ## Work without a screen
 
@@ -76,6 +76,23 @@ button. Next time send that request yourself: it is faster, and it does not brea
   Reading does not.
 - Treat both files like a password: only you can read them (`chmod 600`), never in the chat. Delete them when the task
   is over.
+
+## Move a login between browsers
+
+Cookies and local storage move both ways between your own browser and one here, as one `<file>.json`:
+`{"site": "https://shop.example", "cookies": [...], "storage": {...}}`. A cookie has `name`, `value`, `domain`, `path`,
+`expires`, `httpOnly`, `secure` and `sameSite`.
+
+- **To here,** such as when a person must take over: write the file from your browser and `curl -T` it to the folder. Open the
+  site here, then {{tool: desktop/browser_login}} with `do: load`.
+- **From here,** such as after a person logged in: {{tool: desktop/browser_login}} with `do: save`, and take the file. Set its
+  cookies and storage in your browser while the site is open, then open the page again.
+- Read cookies with your browser's own command, not `document.cookie`: that one does not show login cookies.
+- Setting cookies in Chromium (`Network.setCookie`): leave out an `expires` of -1, and when `domain` does not begin with a
+  dot, give `url` in its place. Otherwise the login does not hold.
+- Only the login moves, not the open page or what was typed. Check that you are logged in. A site can refuse a login that
+  comes from another browser: then log in there.
+- The file is a login: `chmod 600`, never in the chat, and delete it after the move.
 
 ## Stay logged in
 
