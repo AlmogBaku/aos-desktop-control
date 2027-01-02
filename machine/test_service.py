@@ -143,6 +143,13 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("s3cret", str(said))
         self.assertEqual(await self.app.app[service.BROWSER].page.evaluate("document.querySelector('#pin').value"), "s3cret pass")
 
+    async def test_a_request_that_is_not_text_does_not_fail_the_action(self):
+        await self.start("/")
+        send = "await fetch('/api/track', {method: 'POST', body: new Uint8Array([31, 139, 8, 0, 255])}); return 'done'"
+        got = await self.act("js", code=send)
+        self.assertEqual(got.get("text"), "done", got)
+        self.assertIn("/api/track -> 409\n  sent: (not text)", "\n".join(got["news"]))
+
     async def test_what_a_person_sent_is_not_told(self):
         await self.start("/")
         page = self.app.app[service.BROWSER].page

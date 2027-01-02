@@ -396,8 +396,12 @@ class Browser:
 
         async def line(request) -> str:
             says = f"{request.method} {clean(request.url, 300)}"
-            if request.method != "GET" and request.post_data:
-                says += f"\n  sent: {clean(request.post_data, 500)}"
+            try:
+                sent = request.method != "GET" and request.post_data
+            except UnicodeDecodeError:  # such as a compressed body
+                sent = "(not text)"
+            if sent:
+                says += f"\n  sent: {clean(sent, 500)}"
             try:
                 async with asyncio.timeout_at(until):
                     response = await request.response()
