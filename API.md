@@ -35,7 +35,7 @@ When the chat has a key of its own, never give it to the agent: with it, the age
 | `browser_steps` | up to 40 clicks, texts, choices and uploads in one call; stops at the first that fails and answers once |
 | `browser_answer` | answers a question of the page, such as "Are you sure?" |
 | `browser_js` | runs the agent's own JavaScript in the page; the page's own variables are in `window.wrappedJSObject` |
-| `browser_login` | saves the current site's login (cookies, headers, local storage) to the browser's folder, for `curl -K` or another browser, or loads it |
+| `browser_login` | saves the current site's login (cookies of all its addresses, headers, local and session storage) to the browser's folder, for `curl -K` or another browser, or loads it |
 | `browser_upload` | gives the page a file from the browser's folder |
 | `browser_show` | gives the browser a screen and shows it in the chat; the answer also has a `link` to it (§3) |
 | `ask_human` | the same, and tells the person what they must do |

@@ -120,6 +120,18 @@ def hide(text: str, values: list[str]) -> str:
     return text
 
 
+# The name that all addresses of a site share, such as shop.co.il for www.shop.co.il: the shortest that may have a cookie.
+SITE_NAME = """() => {
+  const parts = location.hostname.split(".");
+  for (let i = parts.length - 1; i > 0; i--) {
+    const name = parts.slice(i).join("."), set = more => { document.cookie = `__name=1; path=/; domain=${name}${more}`; };
+    set("");
+    if (document.cookie.includes("__name=1")) { set("; max-age=0"); return name; }
+  }
+  return location.hostname;
+}"""
+
+
 def origin(url: str) -> str:
     u = urlsplit(url)
     return f"{u.scheme}://{u.netloc}".lower()
@@ -597,13 +609,15 @@ class Browser:
 
     async def _save_login(self, path: Path, site: str):
         cookies = await self.context.cookies(self.page.url)
-        host = urlsplit(site).hostname
-        around = host.split(".", 1)[1] if host.count(".") > 1 else host  # its data often comes from a neighbour, such as api.
-        asked = [r for h, r in self.sent.items() if h and (h == host or h.endswith("." + around))]
+        name = await self.page.evaluate(SITE_NAME)  # a login and the data often come from a neighbour, such as login. or api.
+        ours = lambda host: f".{(host or '').lstrip('.')}".endswith(f".{name}")
+        everywhere = [c for c in await self.context.cookies() if ours(c["domain"])]
+        asked = [r for h, r in self.sent.items() if ours(h)]
         headers = {k: v for r in asked for k, v in (await r.all_headers()).items() if k == "authorization" or k.startswith("x-")}
-        storage = await self.page.evaluate("() => ({...localStorage})")
+        storage, tab = await self.page.evaluate("() => [{...localStorage}, {...sessionStorage}]")
         agent = await self.page.evaluate("() => navigator.userAgent")
-        path.write_text(json.dumps({"site": site, "cookies": cookies, "headers": headers, "storage": storage, "user_agent": agent}))
+        login = {"site": site, "cookies": everywhere, "headers": headers, "storage": storage, "session_storage": tab, "user_agent": agent}
+        path.write_text(json.dumps(login))
         send = {"User-Agent": agent, **headers, "Cookie": "; ".join(f"{c['name']}={c['value']}" for c in cookies)}
         lines = [f"header = {json.dumps(f'{k}: {v}', ensure_ascii=False)}" for k, v in send.items() if v]
         path.with_suffix(".curl").write_text(f"# only for {site}\n" + "\n".join(lines) + "\n")
@@ -617,7 +631,8 @@ class Browser:
         if origin(theirs) != site:
             raise Refused(f"that login is for {theirs}: open that site first")
         await self.context.add_cookies(cookies)
-        await self.page.evaluate("s => Object.entries(s).forEach(([k, v]) => localStorage.setItem(k, v))", storage)
+        fill = "all => [localStorage, sessionStorage].forEach((to, i) => Object.entries(all[i]).forEach(([k, v]) => to.setItem(k, v)))"
+        await self.page.evaluate(fill, [storage, login.get("session_storage") or {}])
         if headers:
             # Only to this site, and what the page sends itself comes first.
             await self.context.route(f"{site}/**", lambda route: route.continue_(headers={**headers, **route.request.headers}))

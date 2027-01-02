@@ -85,8 +85,8 @@ button. Next time send that request yourself: it is faster, and it does not brea
 
 ## Copy a session between browsers
 
-A session is a site's cookies and local storage: a login, a guest's cart, a language or a store that was chosen. It goes
-both ways as one file. `scripts/session.py` in this skill's folder does the side of your own browser when that is a
+A session is what a site keeps in the browser: the cookies of all its addresses, such as `login.` and `www.`, and the local
+and session storage of the open one. It is a login, a guest's cart, or a language that was chosen. It goes both ways as one file. `scripts/session.py` in this skill's folder does the side of your own browser when that is a
 Chromium. Run it where your code can send DevTools commands; `cdp` is the function that sends one:
 
 ```python
@@ -98,13 +98,13 @@ print(session.load(cdp, "/tmp/shop.json"))  # replaces what the browser had for 
 - **To here:** `session.save`, then `curl -T` the file to the folder and delete your copy. Open the site here, then
   {{tool: desktop/browser_login}} with `do: load`. It takes any session, not only a login.
 - **Back to your own:** {{tool: desktop/browser_login}} with `do: save`, get `<file>.json` from the folder, then
-  `session.load` and open the page.
-- Your browser is no Chromium → set the file's `cookies` and `storage` with its own commands.
+  `session.load` and open the page in the same tab.
+- Your browser is no Chromium → set the file's `cookies`, `storage` and `session_storage` with its own commands.
 - Check the page before you close the browser that worked. A session does not hold everywhere:
   - **A check of the browser itself,** such as Cloudflare's "Just a moment" or "Attention Required": the pass is for the
     browser that got it, and its cookie does not help another one. Stay in the browser that the site lets in.
   - **A site that ties a login to one browser** shows its login page again, at once or some pages later. Stay here.
-  - **The open page,** what was typed, and what the site keeps in session storage or IndexedDB do not come along.
+  - **The open page,** what was typed, and what the site keeps in IndexedDB do not come along.
 - The file can hold a login: `chmod 600`, and never in the chat.
 
 ## Stay logged in

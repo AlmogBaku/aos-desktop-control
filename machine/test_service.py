@@ -38,6 +38,8 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
             r = web.Response(text=PAGE, content_type="text/html")
             if request.path == "/login":
                 r.set_cookie("sid", "abc")  # no expiry: a session cookie
+            if request.path == "/wide":
+                r.set_cookie("wide", "1", domain="shop.localhost")
             if request.path.startswith("/api/"):
                 self.got.append(request)
                 return web.json_response({"message": "sold out"}, status=409)
@@ -258,6 +260,24 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.got[-1].headers.get("Authorization"), "Bearer t1")
         await self.act("open", url=self.base.replace("127.0.0.1", "localhost") + "/")
         self.assertIn(self.base, (await self.act("login", do="load", file="shop"))["error"])
+
+    async def test_a_saved_login_holds_the_whole_site_and_no_other(self):
+        browser = self.app.app[service.BROWSER]
+        at = lambda host, path: self.base.replace("127.0.0.1", host) + path
+        await self.start("/")
+        for host, path in (("other.localhost", "/login"), ("login.shop.localhost", "/login"), ("www.shop.localhost", "/wide")):
+            await self.act("open", url=at(host, path))
+        await browser.page.evaluate("sessionStorage.setItem('step', '2')")
+        await self.act("login", do="save", file="shop")
+        saved = json.loads((service.DOWNLOADS / "shop.json").read_text())
+        self.assertEqual({(c["name"], c["domain"]) for c in saved["cookies"]}, {("sid", "login.shop.localhost"), ("wide", ".shop.localhost")})
+        self.assertNotIn("sid", (service.DOWNLOADS / "shop.curl").read_text())  # a request to www. does not send it
+        await browser.context.clear_cookies()
+        await browser.page.evaluate("sessionStorage.clear()")
+        self.assertNotIn("error", await self.act("login", do="load", file="shop"))
+        self.assertEqual(await browser.page.evaluate("sessionStorage.getItem('step')"), "2")
+        await self.act("open", url=at("login.shop.localhost", "/who"))
+        self.assertIn("sid=abc", (await self.act("read"))["text"])
 
     async def test_a_question_of_the_page_waits_for_an_answer(self):
         browser = self.app.app[service.BROWSER]
