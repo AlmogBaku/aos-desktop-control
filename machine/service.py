@@ -341,6 +341,13 @@ class Browser:
         page.on("download", lambda d: TASKS.spawn(self._download(d)))
         page.on("dialog", self._asked)
 
+    async def back(self) -> dict:
+        """The person's Back button: the page before, or out of a pop-up that has none."""
+        page, url = self.page, self.page.url
+        if not await page.go_back(wait_until="commit", timeout=LOAD_TIMEOUT_MS) and page.url == url and len(self.context.pages) > 1:
+            await page.close()
+        return {}
+
     def _asked(self, dialog):
         """A question of the page, such as "Are you sure?", waits for the person at the screen or for the agent."""
         if dialog.type == "beforeunload":
@@ -742,6 +749,10 @@ async def act(request: web.Request) -> web.Response:
     return await answer(request, request.app[BROWSER].act(await request.json()))
 
 
+async def back(request: web.Request) -> web.Response:
+    return await answer(request, request.app[BROWSER].back())
+
+
 async def zoom(request: web.Request) -> web.Response:
     request.app[SCREEN_KEY].zoom((await request.json())["percent"])
     return web.json_response({})
@@ -838,7 +849,7 @@ def application() -> web.Application:
     app.cleanup_ctx.append(life)
     app.add_routes([
         web.get("/health", health), web.post("/start", start), web.get("/state", state),
-        web.post("/act", act), web.post("/zoom", zoom),
+        web.post("/act", act), web.post("/zoom", zoom), web.post("/back", back),
         web.post("/toolbar", toolbar), web.get("/records", records),
         web.get("/files", files), web.get("/files/{name}", get_file), web.put("/files/{name}", put_file),
         web.put("/secrets/{name}", put_secret),

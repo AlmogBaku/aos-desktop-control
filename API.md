@@ -77,7 +77,7 @@ The page `ui://desktop/console` (MCP Apps) calls them with the `handle` that the
 |---|---|
 | `status` | the state (`closed`, `starting`, `headless`, `screen`), who has control, what the agent asked, the recording, the number of the newest message that shows it (`shown`), and the newest live view (`view`) |
 | `view_open` | opens the browser on a screen when it is not, and answers with the address of the live view |
-| `control` | `take` or `hand_back` |
+| `control` | `take`, `hand_back`, or `back`: the page before, or out of a pop-up that has none |
 | `record_start` `record_stop` | the recording |
 | `speech` | one piece of audio while recording: base64, webm, mp4 or ogg |
 

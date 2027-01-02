@@ -358,6 +358,18 @@ func (s *Session) Take(ctx context.Context) error {
 	return err
 }
 
+// Back leaves the page for the one before it, for a person whose view shows no back button.
+func (s *Session) Back(ctx context.Context) error {
+	m := s.Screen()
+	if m == nil {
+		return ErrClosed
+	}
+	if !s.Status().Human {
+		return errors.New("take control first")
+	}
+	return m.Back(ctx)
+}
+
 // HandBack returns control to the agent, and saves the logins the person may just have made.
 func (s *Session) HandBack(ctx context.Context) error {
 	if s.saved.Ref != "" {

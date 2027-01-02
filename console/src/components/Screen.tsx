@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { Circle, Hand, Square } from "lucide-react";
+import { ArrowLeft, Circle, Hand, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Consent } from "./Consent";
 import { Frame, type Tone } from "./Frame";
@@ -62,7 +62,7 @@ export function Screen() {
   const [note, setNote] = useState<Note | null>(null);
   const [consent, setConsent] = useState(false);
   const [hint, setHint] = useState(false);
-  const [busy, setBusy] = useState<"" | "open" | "take" | "hand_back" | "record">("");
+  const [busy, setBusy] = useState<"" | "open" | "take" | "hand_back" | "back" | "record">("");
 
   /** Asks what the desktop is doing; false when it is worth asking again soon. */
   const refresh = useCallback(async () => {
@@ -186,7 +186,7 @@ export function Screen() {
     );
 
   /** Asks for control or gives it back; false when it did not work. */
-  const control = async (what: "take" | "hand_back") => {
+  const control = async (what: "take" | "hand_back" | "back") => {
     setBusy(what);
     setNote(null);
     try {
@@ -324,6 +324,10 @@ export function Screen() {
       <>
         <Button onClick={handBack} disabled={!!busy}>
           {t.handBack}
+        </Button>
+        <Button look="quiet" onClick={() => control("back")} disabled={!!busy}>
+          <ArrowLeft className="rtl:-scale-x-100" />
+          {t.back}
         </Button>
         {status.teach && (
           <Button ref={record} look="quiet" onClick={() => setConsent(true)} disabled={!!busy}>

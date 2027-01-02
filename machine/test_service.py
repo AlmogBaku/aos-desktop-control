@@ -170,6 +170,23 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("TypeError: bad", (await self.act("js", code="throw new TypeError('bad')"))["error"])
         self.assertEqual((await self.act("js", code="1"))["text"], "null")
 
+    async def test_back_leaves_a_page_and_a_pop_up(self):
+        await self.start("/")
+        browser = self.app.app[service.BROWSER]
+
+        async def back():
+            async with self.http.post(self.api + "/back") as r:
+                self.assertEqual(await r.json(), {})
+
+        await browser.page.goto(self.base + "/who")
+        await back()
+        self.assertEqual(browser.page.url, self.base + "/")
+        async with browser.context.expect_page():
+            await browser.page.click("text=Sign in")
+        await browser.page.wait_for_url("**/popup")
+        await back()
+        self.assertEqual([p.url for p in browser.context.pages], [self.base + "/"])
+
     async def test_what_a_person_sent_is_not_told(self):
         await self.start("/")
         page = self.app.app[service.BROWSER].page
