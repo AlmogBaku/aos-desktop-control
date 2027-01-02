@@ -1,4 +1,4 @@
-"""Moves a site's login between a Chromium browser of your own and a desktop browser.
+"""Copies a site's session (cookies and local storage) between a Chromium browser of your own and a desktop browser.
 
 The file is the one that browser_login saves and loads: {"site", "cookies", "storage"}. `cdp` is a function that runs one
 command of the Chrome DevTools Protocol on the open tab: cdp("Network.getCookies") or cdp("Page.navigate", url=...).
@@ -16,19 +16,19 @@ def _js(cdp, code):
 
 
 def save(cdp, path):
-    """Writes the login of the site on the open tab to a file."""
+    """Writes the session of the site on the open tab to a file."""
     cookies = [{k: c[k] for k in FIELDS if k in c} for c in cdp("Network.getCookies")["cookies"]]
-    login = {"site": _js(cdp, "location.origin"), "cookies": cookies, "storage": json.loads(_js(cdp, "JSON.stringify({...localStorage})"))}
+    session = {"site": _js(cdp, "location.origin"), "cookies": cookies, "storage": json.loads(_js(cdp, "JSON.stringify({...localStorage})"))}
     with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
-        json.dump(login, f)
-    return f"saved {len(cookies)} cookies of {login['site']}"
+        json.dump(session, f)
+    return f"saved {len(cookies)} cookies of {session['site']}"
 
 
 def load(cdp, path, wait=15):
-    """Puts the login of a file in the browser, in place of what it had for that site, and deletes the file."""
+    """Puts the session of a file in the browser, in place of what it had for that site, and deletes the file."""
     with open(path) as f:
-        login = json.load(f)
-    site = login["site"]
+        session = json.load(f)
+    site = session["site"]
     cdp("Page.navigate", url=site + "/robots.txt")  # on the site, but none of its own code runs
     end = time.time() + wait
     while _js(cdp, "document.readyState === 'complete' && location.origin") != site:
@@ -37,12 +37,12 @@ def load(cdp, path, wait=15):
         time.sleep(0.2)
     for c in cdp("Network.getCookies", urls=[site])["cookies"]:
         cdp("Network.deleteCookies", name=c["name"], domain=c["domain"], path=c["path"])
-    refused = [c["name"] for c in login["cookies"] if not _set(cdp, site, c)]
-    _js(cdp, f"localStorage.clear(); Object.entries({json.dumps(login.get('storage') or {})}).forEach(([k, v]) => localStorage.setItem(k, v))")
+    refused = [c["name"] for c in session["cookies"] if not _set(cdp, site, c)]
+    _js(cdp, f"localStorage.clear(); Object.entries({json.dumps(session.get('storage') or {})}).forEach(([k, v]) => localStorage.setItem(k, v))")
     if refused:
-        raise RuntimeError(f"the browser refused {len(refused)} of {len(login['cookies'])} cookies: {', '.join(refused)}")
+        raise RuntimeError(f"the browser refused {len(refused)} of {len(session['cookies'])} cookies: {', '.join(refused)}")
     os.remove(path)
-    return f"loaded {len(login['cookies'])} cookies of {site}: open the page now"
+    return f"loaded {len(session['cookies'])} cookies of {site}: open the page now"
 
 
 def _set(cdp, site, cookie):

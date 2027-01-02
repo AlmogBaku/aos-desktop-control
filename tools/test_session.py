@@ -1,4 +1,4 @@
-"""The skill's login.py, against a browser that keeps cookies as Chromium does."""
+"""The skill's session.py, against a browser that keeps cookies as Chromium does."""
 
 import importlib.util
 import json
@@ -7,9 +7,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-spec = importlib.util.spec_from_file_location("login", Path(__file__).parents[1] / "capabilities/desktop/skills/desktop/scripts/login.py")
-login = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(login)
+spec = importlib.util.spec_from_file_location("session", Path(__file__).parents[1] / "capabilities/desktop/skills/desktop/scripts/session.py")
+session = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(session)
 
 SITE = "https://shop.test"
 
@@ -39,7 +39,7 @@ def cookie(name, **more):
     return {"name": name, "value": "v", "domain": "shop.test", "path": "/", "expires": -1, "httpOnly": True, "secure": False, "sameSite": "None", **more}
 
 
-class LoginTest(unittest.TestCase):
+class SessionTest(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -51,7 +51,7 @@ class LoginTest(unittest.TestCase):
     def test_loads_what_firefox_saved(self):
         self.write(cookie("session"), cookie("wide", domain=".shop.test", secure=True, expires=2e9))
         browser = Chromium()
-        login.load(browser, self.file)
+        session.load(browser, self.file)
         self.assertEqual(browser.cookies, [
             {"name": "session", "value": "v", "path": "/", "httpOnly": True, "secure": False, "url": SITE + "/"},
             {"name": "wide", "value": "v", "domain": ".shop.test", "path": "/", "expires": 2e9, "httpOnly": True, "secure": True, "sameSite": "None"},
@@ -62,11 +62,11 @@ class LoginTest(unittest.TestCase):
     def test_says_which_cookies_were_refused_and_keeps_the_file(self):
         self.write(cookie("session"), cookie("broken"))
         with self.assertRaisesRegex(RuntimeError, "1 of 2 cookies: broken"):
-            login.load(Chromium(), self.file)
+            session.load(Chromium(), self.file)
         self.assertTrue(os.path.exists(self.file))
 
     def test_saves_for_this_user_only(self):
-        login.save(Chromium(), self.file)
+        session.save(Chromium(), self.file)
         self.assertEqual(json.loads(Path(self.file).read_text()), {"site": SITE, "cookies": Chromium().cookies, "storage": {"cart": "7"}})
         self.assertEqual(os.stat(self.file).st_mode & 0o777, 0o600)
 

@@ -13,8 +13,8 @@ Each browser here starts a new container. So go up only when you must, and come 
 
 1. **Your own browser, without a screen.** When you have another browser tool that runs without a container, start there.
 2. **A browser here,** when you have no other, when the site blocks yours or it cannot do the step, or when a person must
-   see or do something. Take the login along ("Move a login between browsers").
-3. **Back to your own,** when that step is done and there is more to do: take the login back, check that it holds, and
+   see or do something. Take the session along ("Copy a session between browsers").
+3. **Back to your own,** when that step is done and there is more to do: take the session back, check that it holds, and
    {{tool: desktop/browser_close}} this one. It does not hold, or the site blocks yours → stay here, and
    {{tool: desktop/go_headless}} if it has a screen.
 
@@ -83,25 +83,29 @@ button. Next time send that request yourself: it is faster, and it does not brea
 - Treat both files like a password: only you can read them (`chmod 600`), never in the chat. Delete them when the task
   is over.
 
-## Move a login between browsers
+## Copy a session between browsers
 
-Cookies and local storage move both ways, as one file. `scripts/login.py` in this skill's folder does the side of your own
-browser when that is a Chromium. Run it where your code can send DevTools commands; `cdp` is the function that sends one:
+A session is a site's cookies and local storage: a login, a guest's cart, a language or a store that was chosen. It goes
+both ways as one file. `scripts/session.py` in this skill's folder does the side of your own browser when that is a
+Chromium. Run it where your code can send DevTools commands; `cdp` is the function that sends one:
 
 ```python
-import sys; sys.path.insert(0, "<this skill's folder>/scripts"); import login
-print(login.save(cdp, "/tmp/shop.json"))  # the site on the open tab
-print(login.load(cdp, "/tmp/shop.json"))  # also deletes the file
+import sys; sys.path.insert(0, "<this skill's folder>/scripts"); import session
+print(session.save(cdp, "/tmp/shop.json"))  # the site on the open tab
+print(session.load(cdp, "/tmp/shop.json"))  # replaces what the browser had for the site, and deletes the file
 ```
 
-- **To here,** such as when a person must take over: `login.save`, then `curl -T` the file to the folder and delete your copy.
-  Open the site here, then {{tool: desktop/browser_login}} with `do: load`.
-- **Back to your own,** such as after a person logged in: {{tool: desktop/browser_login}} with `do: save`, get `<file>.json`
-  from the folder, then `login.load` and open the page.
-- Check that you are logged in before you close the browser here. "The browser refused" or a login page → stay here.
+- **To here:** `session.save`, then `curl -T` the file to the folder and delete your copy. Open the site here, then
+  {{tool: desktop/browser_login}} with `do: load`. It takes any session, not only a login.
+- **Back to your own:** {{tool: desktop/browser_login}} with `do: save`, get `<file>.json` from the folder, then
+  `session.load` and open the page.
 - Your browser is no Chromium → set the file's `cookies` and `storage` with its own commands.
-- Only the login moves, not the open page or what was typed.
-- The file is a login: `chmod 600`, and never in the chat.
+- Check the page before you close the browser that worked. A session does not hold everywhere:
+  - **A check of the browser itself,** such as Cloudflare's "Just a moment" or "Attention Required": the pass is for the
+    browser that got it, and its cookie does not help another one. Stay in the browser that the site lets in.
+  - **A site that ties a login to one browser** shows its login page again, at once or some pages later. Stay here.
+  - **The open page,** what was typed, and what the site keeps in session storage or IndexedDB do not come along.
+- The file can hold a login: `chmod 600`, and never in the chat.
 
 ## Stay logged in
 

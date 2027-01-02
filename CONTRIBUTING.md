@@ -34,7 +34,7 @@ You need Go, [Bun](https://bun.sh) and [golangci-lint](https://golangci-lint.run
 (cd server && make test lint)
 (cd console && bun install && bun run test && bun run build)
 (cd machine/extension && bun install && bun run test)
-python3 tools/test_login.py
+python3 tools/test_session.py
 ```
 
 These two need Docker and the built images:
