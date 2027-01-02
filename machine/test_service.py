@@ -149,15 +149,26 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
             await fetch('/api/packed', {method: 'POST', body: await new Response(s).arrayBuffer()}); return 'done'"""
         form = """const f = new FormData(); f.append('title', 'My file'); f.append('file', new Blob([new Uint8Array([137, 0, 255])]), 'a.png');
             await fetch('/api/form', {method: 'POST', body: f}); return 'done'"""
-        for code, parts in (packed, ['sent: {"item":"shirt","pass":"••••"}']), (form, ["My file", "a.png"]):
+        long = "await fetch('/api/long', {method: 'POST', body: 'x'.repeat(5000) + 'end'}); return 'done'"
+        for code, parts in (packed, ['sent: {"item":"shirt","pass":"••••"}']), (form, ["My file", "a.png"]), (long, ["xend"]):
             got = await self.act("js", code=code)
             self.assertEqual(got.get("text"), "done", got)
             for part in [*parts, "-> 409", "sold out"]:
                 self.assertIn(part, "\n".join(got["news"]))
 
-    async def test_js_may_return_what_holds_itself(self):
+    async def test_js_answers_with_more_than_json(self):
         await self.start("/")
-        self.assertIn("'n': 1", (await self.act("js", code="const a = {n: 1}; a.self = a; return a")).get("text", ""))
+        code = """const a = {n: 1, big: 10n, map: new Map([["k", new Set([1, 2])]]), head: new Headers({x: "y"}), bytes: new Uint8Array([7]),
+            when: new Date(0), item: document.querySelector('#o'), same: [1]}; a.self = a; a.again = a.same;
+            a.error = Object.assign(new TypeError("bad"), {code: 5}); return a"""
+        got = json.loads((await self.act("js", code=code))["text"])
+        error = got.pop("error")
+        self.assertEqual((error["name"], error["message"], error["code"]), ("TypeError", "bad", 5))
+        self.assertEqual(got, {"n": 1, "big": "10", "map": {"k": [1, 2]}, "head": {"x": "y"}, "bytes": [7], "when": "1970-01-01T00:00:00.000Z",
+                               "item": '<p id="o"></p>', "same": [1], "self": "[circular]", "again": [1]})
+        self.assertIn('{"code":5}', (await self.act("js", code="throw {code: 5}"))["error"])
+        self.assertIn("TypeError: bad", (await self.act("js", code="throw new TypeError('bad')"))["error"])
+        self.assertEqual((await self.act("js", code="1"))["text"], "null")
 
     async def test_what_a_person_sent_is_not_told(self):
         await self.start("/")
@@ -187,7 +198,7 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_js_reaches_the_variables_of_the_page(self):
         await self.start("/")
-        self.assertEqual((await self.act("js", code="return [typeof shop, window.wrappedJSObject.shop.id]"))["text"], '["undefined", "s1"]')
+        self.assertEqual((await self.act("js", code="return [typeof shop, window.wrappedJSObject.shop.id]"))["text"], '["undefined","s1"]')
 
     async def test_several_steps_are_told_at_once(self):
         await self.start("/")

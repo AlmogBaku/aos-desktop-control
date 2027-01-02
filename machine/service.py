@@ -49,6 +49,7 @@ INPUT_TIMEOUT_MS = 8_000
 LOAD_TIMEOUT_MS = 15_000
 MAX_SNAPSHOT = 40_000
 MAX_CHANGES = 4_000  # characters; past this the agent had better read the page
+MAX_BODIES = 8_000  # characters; the requests in one answer share them
 ANSWER_S = 3  # how long an action waits for the answers to what it made the page ask
 SCRIPT_S = 30
 DATA = {"xhr", "fetch", "document"}
@@ -57,6 +58,38 @@ SECRET_FIELDS = 'input[type=password], input[autocomplete*="password"], input[au
 
 # A machine has no graphics card. The launcher would find that out by starting a browser, which takes 5 s.
 camoucat.host_gpu = lambda *_: ("Mesa/X.org", "llvmpipe, or similar")
+
+# Runs an agent's code and answers with text: JSON that also shows what JSON leaves out, such as an error or a Map.
+RUN = """async () => {
+    const kind = v => Object.prototype.toString.call(v).slice(8, -1);
+    const isError = v => v instanceof Error || ["Error", "DOMException"].includes(kind(v));
+    const plain = v => {
+        if (typeof v === "bigint") return String(v);
+        if (!v || typeof v !== "object") return v;
+        if (isError(v)) return {name: v.name, message: v.message, stack: v.stack, ...(v.cause && {cause: v.cause}), ...v};
+        if (["Map", "Headers", "FormData", "URLSearchParams"].includes(kind(v))) return Object.fromEntries(v);
+        if (kind(v) === "Set" || ArrayBuffer.isView(v)) return Array.from(v);
+        return v instanceof Element ? v.outerHTML : v;
+    };
+    const text = v => {
+        const parents = [];  // [the value, what stands for it]
+        return typeof v === "string" ? v : JSON.stringify(v, function (_, v) {
+            while (parents.length && parents.at(-1)[1] !== this) parents.pop();
+            if (parents.some(p => p[0] === v)) return "[circular]";
+            const shown = plain(v);
+            if (shown && typeof shown === "object") parents.push([v, shown]);
+            return shown;
+        }) ?? "null";
+    };
+    let got;
+    try {
+        got = await (async () => {%s
+})();
+    } catch (e) {
+        throw new Error(isError(e) ? `${e.name}: ${e.message}` : text(e));
+    }
+    return text(got);
+}"""
 
 
 class Refused(Exception):
@@ -401,13 +434,15 @@ class Browser:
         until = asyncio.get_running_loop().time() + wait
         secret = secret + [v for _, v in self.secrets.values()]
 
+        body = max(500, MAX_BODIES // max(1, len(requests)))  # a page that asks for much must not fill the answer
+
         def clean(text: str, n: int) -> str:
             return short(hide(text, secret), n)
 
         async def line(request) -> str:
             says = f"{request.method} {clean(request.url, 300)}"
             if request.method != "GET" and request.post_data_buffer:
-                says += f"\n  sent: {clean(readable(request.post_data_buffer), 500)}"
+                says += f"\n  sent: {clean(readable(request.post_data_buffer), body)}"
             try:
                 async with asyncio.timeout_at(until):
                     response = await request.response()
@@ -417,7 +452,7 @@ class Browser:
                         return f"{says}\n  failed: {request.failure}"
                     says = says.replace("\n", f" -> {response.status}\n", 1) if "\n" in says else f"{says} -> {response.status}"
                     if response.status >= 400 or request.method != "GET" and request.resource_type != "document":
-                        says += f"\n  answer: {clean(readable(await response.body()), 500)}"
+                        says += f"\n  answer: {clean(readable(await response.body()), body)}"
             except TimeoutError:
                 says += "\n  no answer yet"
             except PlaywrightError:  # the page moved on
@@ -529,13 +564,9 @@ class Browser:
 
     async def do_js(self, a):
         try:
-            got = await asyncio.wait_for(self.page.evaluate("async () => {" + (a.get("code") or "") + "\n}"), SCRIPT_S)
+            text = await asyncio.wait_for(self.page.evaluate(RUN % (a.get("code") or "")), SCRIPT_S)
         except TimeoutError:
             raise Refused(f"the code did not end in {SCRIPT_S} seconds")
-        try:
-            text = got if isinstance(got, str) else json.dumps(got, ensure_ascii=False, default=str)
-        except ValueError:  # it holds itself
-            text = str(got)
         text = hide(text, await self._secrets(strict=False) + [v for _, v in self.secrets.values()])
         return {"text": text if len(text) <= MAX_SNAPSHOT else text[:MAX_SNAPSHOT] + "\n[cut: return less]"}
 
